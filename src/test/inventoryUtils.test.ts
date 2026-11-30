@@ -122,6 +122,8 @@ describe("Inventário Patrimonial — regras de agrupamento e classificação", 
     expect(encontrarItemPorCodigo(itens, "22/4471 / 001")?.id).toBe("1");
     expect(encontrarItemPorCodigo(itens, "22/4471/1")?.id).toBe("1");
     expect(encontrarItemPorCodigo(itens, "224471000001")?.id).toBe("1");
+    expect(encontrarItemPorCodigo(itens, "  22-4471 / 000001\n")?.id).toBe("1");
+    expect(encontrarItemPorCodigo(itens, "*22-4471/000001*")?.id).toBe("1");
     expect(encontrarItemPorCodigo(itens, "000002")?.id).toBe("2");
     expect(encontrarItemPorCodigo(itens, "2")?.id).toBe("2");
     expect(encontrarItemPorCodigo(itens, "999999")).toBeUndefined();
@@ -135,6 +137,10 @@ describe("Inventário Patrimonial — regras de agrupamento e classificação", 
     expect(parseCodigoPatrimonial("22/4472/002")).toEqual({
       codigoIgreja: "22-4472",
       codigoItem: "002",
+    });
+    expect(parseCodigoPatrimonial("22-4479 / 000001")).toEqual({
+      codigoIgreja: "22-4479",
+      codigoItem: "000001",
     });
     expect(parseCodigoPatrimonial("001")).toEqual({
       codigoIgreja: null,

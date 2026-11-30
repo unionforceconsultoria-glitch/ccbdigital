@@ -57,6 +57,7 @@ const InventoryCheckStep: React.FC<InventoryCheckStepProps> = ({
     item?: InventarioItem;
   } | null>(null);
   const [scanEtiqueta, setScanEtiqueta] = useState<StatusEtiqueta>("presente_legivel");
+  const [scanCodeDraft, setScanCodeDraft] = useState("");
   const [busca, setBusca] = useState("");
   const [qtyDrafts, setQtyDrafts] = useState<Record<string, string>>({});
 
@@ -80,19 +81,25 @@ const InventoryCheckStep: React.FC<InventoryCheckStepProps> = ({
     );
   }, [itens, busca]);
 
-  const handleBarcodeRead = (rawCode: string) => {
-    setShowCamera(false);
-    const match = encontrarItemPorCodigo(itens, rawCode);
+  const localizarCodigoLido = (rawCode: string) => {
+    const codigoCompleto = rawCode.trim();
+    setScanCodeDraft(codigoCompleto);
+    const match = encontrarItemPorCodigo(itens, codigoCompleto);
     if (!match) {
-      setScanFeedback({ type: "not_found", code: rawCode });
+      setScanFeedback({ type: "not_found", code: codigoCompleto });
       return;
     }
     if (match.status_conferencia === "encontrado") {
-      setScanFeedback({ type: "duplicate", code: rawCode, item: match });
+      setScanFeedback({ type: "duplicate", code: codigoCompleto, item: match });
       return;
     }
     setScanEtiqueta("presente_legivel");
-    setScanFeedback({ type: "found", code: rawCode, item: match });
+    setScanFeedback({ type: "found", code: codigoCompleto, item: match });
+  };
+
+  const handleBarcodeRead = (rawCode: string) => {
+    setShowCamera(false);
+    localizarCodigoLido(rawCode);
   };
 
   const confirmarLeituraEtiqueta = async () => {
@@ -328,13 +335,44 @@ const InventoryCheckStep: React.FC<InventoryCheckStepProps> = ({
           {scanFeedback && (
             <div className="rounded-xl p-4 border border-border bg-secondary/50 space-y-3">
               {scanFeedback.type === "not_found" && (
-                <div className="flex items-start gap-2 text-destructive text-sm">
-                  <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
-                  <div>
-                    <p className="font-bold">Código não encontrado no inventário</p>
-                    <p className="text-xs mt-0.5">
-                      Código lido: <strong>{scanFeedback.code}</strong>. Se o bem existe na igreja, registre-o em "Bens Extras" na etapa final.
-                    </p>
+                <div className="space-y-3">
+                  <div className="flex items-start gap-2 text-destructive text-sm">
+                    <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
+                    <div>
+                      <p className="font-bold">Código não encontrado no inventário</p>
+                      <p className="text-xs mt-0.5">
+                        Confira se o código da igreja e o número do item foram lidos por completo.
+                      </p>
+                    </div>
+                  </div>
+                  <label className="block text-xs font-semibold text-foreground" htmlFor="codigo-lido-completo">
+                    Código lido — você pode corrigir ou completar
+                  </label>
+                  <input
+                    id="codigo-lido-completo"
+                    type="text"
+                    value={scanCodeDraft}
+                    onChange={(e) => setScanCodeDraft(e.target.value)}
+                    placeholder="Ex.: 22-4471 / 000001"
+                    autoCapitalize="characters"
+                    className="w-full touch-target px-3 rounded-xl bg-card border border-border text-sm font-mono break-all focus:outline-none focus:ring-2 focus:ring-primary"
+                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => localizarCodigoLido(scanCodeDraft)}
+                      disabled={!scanCodeDraft.trim()}
+                      className="touch-target bg-primary text-primary-foreground font-bold rounded-xl text-xs disabled:opacity-50"
+                    >
+                      BUSCAR CÓDIGO COMPLETO
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowCamera(true)}
+                      className="touch-target bg-secondary text-foreground font-bold rounded-xl text-xs"
+                    >
+                      LER NOVAMENTE
+                    </button>
                   </div>
                 </div>
               )}
@@ -358,6 +396,9 @@ const InventoryCheckStep: React.FC<InventoryCheckStepProps> = ({
                     <p className="font-bold text-base text-foreground">{scanFeedback.item.descricao}</p>
                     <p className="text-xs text-muted-foreground">
                       Código: <strong>{scanFeedback.item.codigo_patrimonial}</strong> · {scanFeedback.item.categoria}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground mt-1 break-all">
+                      Texto completo lido na etiqueta: <strong>{scanFeedback.code}</strong>
                     </p>
                   </div>
 

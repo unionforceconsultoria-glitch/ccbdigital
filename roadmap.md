@@ -12,3 +12,4 @@
 - [x] SEGURANÇA — Testar envio público, painel administrativo, conferência e permissões bloqueadas
 - [x] SEGURANÇA — Atualizar os cinco achados selecionados após a verificação
 - [x] CORREÇÃO — Publicar a versão compatível com a proteção e validar início, anexo do PDF e abertura da conferência no site
+- [ ] LEITURA DE ETIQUETAS — Melhorar captura de códigos de barras, preservar o código completo (ex.: `22-4479 / 000001`) e permitir conferência antes de localizar o bem
