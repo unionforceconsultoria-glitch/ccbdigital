@@ -11,3 +11,4 @@
 - [x] SEGURANÇA — Restringir envios e dados de inventário com sessão administrativa e chaves por inventário
 - [x] SEGURANÇA — Testar envio público, painel administrativo, conferência e permissões bloqueadas
 - [x] SEGURANÇA — Atualizar os cinco achados selecionados após a verificação
+- [ ] CORREÇÃO — Resolver erro ao iniciar inventário e anexar o PDF após a proteção de acesso
