@@ -14,6 +14,27 @@ export type Database = {
   }
   public: {
     Tables: {
+      admin_sessions: {
+        Row: {
+          created_at: string
+          expires_at: string
+          id: string
+          token_hash: string
+        }
+        Insert: {
+          created_at?: string
+          expires_at: string
+          id?: string
+          token_hash: string
+        }
+        Update: {
+          created_at?: string
+          expires_at?: string
+          id?: string
+          token_hash?: string
+        }
+        Relationships: []
+      }
       documentos_admin: {
         Row: {
           arquivo_url: string
@@ -268,6 +289,7 @@ export type Database = {
       }
       inventarios: {
         Row: {
+          access_token_hash: string | null
           arquivado_documentos: boolean
           created_at: string
           dados_extraidos_json: Json
@@ -286,6 +308,7 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          access_token_hash?: string | null
           arquivado_documentos?: boolean
           created_at?: string
           dados_extraidos_json?: Json
@@ -304,6 +327,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          access_token_hash?: string | null
           arquivado_documentos?: boolean
           created_at?: string
           dados_extraidos_json?: Json

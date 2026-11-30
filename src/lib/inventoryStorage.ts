@@ -13,6 +13,11 @@ import {
   normalizarChaveGrupo,
   calcularResumoInventario,
 } from "@/lib/inventoryUtils";
+import {
+  callSecureApi,
+  removeInventoryAccessToken,
+  setInventoryAccessToken,
+} from "@/lib/secureApi";
 
 function safeId(): string {
   const c = globalThis.crypto;
@@ -23,30 +28,14 @@ function safeId(): string {
 export async function uploadInventoryPdf(file: File | Blob, folder: "originais" | "relatorios", fileNameHint: string): Promise<string> {
   const cleanHint = fileNameHint.replace(/[^a-zA-Z0-9._-]+/g, "_").slice(0, 60) || "inventario.pdf";
   const path = `inventarios/${folder}/${safeId()}-${cleanHint.endsWith(".pdf") ? cleanHint : `${cleanHint}.pdf`}`;
-
   const { error } = await supabase.storage.from("documentos").upload(path, file, {
     contentType: "application/pdf",
     cacheControl: "3600",
     upsert: false,
   });
   if (error) throw error;
-
   const { data } = supabase.storage.from("documentos").getPublicUrl(path);
   return data.publicUrl;
-}
-
-export async function registrarHistorico(
-  inventarioId: string,
-  acao: string,
-  detalhes: string,
-  autor?: string,
-): Promise<void> {
-  await supabase.from("inventario_historico_alteracoes").insert({
-    inventario_id: inventarioId,
-    acao,
-    detalhes,
-    autor: autor || null,
-  });
 }
 
 export async function extrairItensDoPdf(params: {
@@ -54,15 +43,9 @@ export async function extrairItensDoPdf(params: {
   fileBase64?: string;
   filename: string;
 }): Promise<{ itens: ExtractedInventoryItem[]; observacoes_documento: string | null }> {
-  const { data, error } = await supabase.functions.invoke("parse-inventory-pdf", {
-    body: params,
-  });
-  if (error) {
-    throw new Error(error.message || "Não foi possível interpretar o PDF.");
-  }
-  if (data?.error) {
-    throw new Error(data.error);
-  }
+  const { data, error } = await supabase.functions.invoke("parse-inventory-pdf", { body: params });
+  if (error) throw new Error(error.message || "Não foi possível interpretar o PDF.");
+  if (data?.error) throw new Error(data.error);
   return {
     itens: Array.isArray(data?.itens) ? data.itens : [],
     observacoes_documento: data?.observacoes_documento ?? null,
@@ -73,17 +56,10 @@ export const useInventarios = (igrejaId?: number) => {
   return useQuery({
     queryKey: ["inventarios", igrejaId ?? "all"],
     queryFn: async () => {
-      let query = supabase
-        .from("inventarios")
-        .select("*")
-        .order("data_inventario", { ascending: false })
-        .order("created_at", { ascending: false });
-      if (igrejaId !== undefined) {
-        query = query.eq("igreja_id", igrejaId);
-      }
-      const { data, error } = await query;
-      if (error) throw error;
-      return (data || []) as unknown as InventarioRecord[];
+      const result = await callSecureApi<{ inventarios: InventarioRecord[] }>("inventarios-list", {
+        igreja_id: igrejaId,
+      });
+      return result.inventarios || [];
     },
   });
 };
@@ -93,27 +69,12 @@ export const useInventarioDetalhe = (inventarioId: string | null) => {
     queryKey: ["inventario_detalhe", inventarioId],
     enabled: Boolean(inventarioId),
     queryFn: async () => {
-      const [invRes, itensRes, extrasRes] = await Promise.all([
-        supabase.from("inventarios").select("*").eq("id", inventarioId!).single(),
-        supabase
-          .from("inventario_itens")
-          .select("*")
-          .eq("inventario_id", inventarioId!)
-          .order("descricao", { ascending: true }),
-        supabase
-          .from("inventario_bens_extras")
-          .select("*")
-          .eq("inventario_id", inventarioId!)
-          .order("created_at", { ascending: false }),
-      ]);
-      if (invRes.error) throw invRes.error;
-      if (itensRes.error) throw itensRes.error;
-      if (extrasRes.error) throw extrasRes.error;
-      return {
-        inventario: invRes.data as unknown as InventarioRecord,
-        itens: (itensRes.data || []) as unknown as InventarioItem[],
-        bensExtras: (extrasRes.data || []) as unknown as BemExtra[],
-      };
+      const result = await callSecureApi<{
+        inventario: InventarioRecord;
+        itens: InventarioItem[];
+        bensExtras: BemExtra[];
+      }>("inventario-detail", { id: inventarioId! }, inventarioId!);
+      return { inventario: result.inventario, itens: result.itens || [], bensExtras: result.bensExtras || [] };
     },
   });
 };
@@ -122,16 +83,8 @@ export const useAllInventarioItens = () => {
   return useQuery({
     queryKey: ["inventario_itens_all"],
     queryFn: async () => {
-      const [itensRes, extrasRes] = await Promise.all([
-        supabase.from("inventario_itens").select("*"),
-        supabase.from("inventario_bens_extras").select("*"),
-      ]);
-      if (itensRes.error) throw itensRes.error;
-      if (extrasRes.error) throw extrasRes.error;
-      return {
-        itens: (itensRes.data || []) as unknown as InventarioItem[],
-        bensExtras: (extrasRes.data || []) as unknown as BemExtra[],
-      };
+      const result = await callSecureApi<{ itens: InventarioItem[]; bensExtras: BemExtra[] }>("inventario-itens-all");
+      return { itens: result.itens || [], bensExtras: result.bensExtras || [] };
     },
   });
 };
@@ -146,30 +99,15 @@ export const useCreateInventario = () => {
       tipo_procedimento: TipoProcedimento;
       data_inventario?: string;
     }) => {
-      const { data, error } = await supabase
-        .from("inventarios")
-        .insert({
-          igreja_id: input.igreja_id,
-          igreja_nome: input.igreja_nome,
-          responsavel: input.responsavel.trim(),
-          tipo_procedimento: input.tipo_procedimento,
-          data_inventario: input.data_inventario || new Date().toISOString().slice(0, 10),
-          status: "em_andamento",
-        })
-        .select()
-        .single();
-      if (error) throw error;
-      await registrarHistorico(
-        data.id,
-        "criado",
-        `Inventário ${input.tipo_procedimento} iniciado para ${input.igreja_nome}.`,
-        input.responsavel.trim(),
-      );
-      return data as unknown as InventarioRecord;
+      const result = await callSecureApi<{ inventario: InventarioRecord; accessToken: string }>("inventario-create", {
+        ...input,
+        responsavel: input.responsavel.trim(),
+        data_inventario: input.data_inventario || new Date().toISOString().slice(0, 10),
+      });
+      setInventoryAccessToken(result.inventario.id, result.accessToken);
+      return result.inventario;
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["inventarios"] });
-    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["inventarios"] }),
   });
 };
 
@@ -184,29 +122,8 @@ export const useUpdateInventario = () => {
       data_inventario: string;
       status?: "em_andamento" | "concluido";
     }) => {
-      const patch: Record<string, unknown> = {
-        igreja_id: input.igreja_id,
-        igreja_nome: input.igreja_nome,
-        responsavel: input.responsavel.trim(),
-        data_inventario: input.data_inventario,
-      };
-      if (input.status) patch.status = input.status;
-
-      const { data, error } = await supabase
-        .from("inventarios")
-        .update(patch)
-        .eq("id", input.id)
-        .select()
-        .single();
-      if (error) throw error;
-
-      await registrarHistorico(
-        input.id,
-        "editado",
-        `Dados atualizados: ${input.igreja_nome} (${input.data_inventario}) — ${input.responsavel.trim()}.`,
-        input.responsavel.trim(),
-      );
-      return data as unknown as InventarioRecord;
+      const result = await callSecureApi<{ inventario: InventarioRecord }>("inventario-update", input, input.id);
+      return result.inventario;
     },
     onSuccess: (_d, vars) => {
       qc.invalidateQueries({ queryKey: ["inventarios"] });
@@ -219,8 +136,8 @@ export const useDeleteInventario = () => {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (inventarioId: string) => {
-      const { error } = await supabase.from("inventarios").delete().eq("id", inventarioId);
-      if (error) throw error;
+      await callSecureApi("inventario-delete", { id: inventarioId }, inventarioId);
+      removeInventoryAccessToken(inventarioId);
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["inventarios"] });
@@ -240,78 +157,33 @@ export const useSaveExtractedItems = () => {
       pdfNome: string | null;
       itens: ExtractedInventoryItem[];
     }) => {
-      // Remove itens antigos caso esteja reimportando antes da conferência
-      const { error: delErr } = await supabase
-        .from("inventario_itens")
-        .delete()
-        .eq("inventario_id", input.inventarioId);
-      if (delErr) throw delErr;
-
-      // Garante códigos patrimoniais únicos (evita erro de índice único se o PDF repetir código)
       const seenCodes = new Set<string>();
       const rows = input.itens.map((item) => {
         let code = item.codigo_patrimonial?.trim() || null;
         if (code) {
           const norm = code.toLowerCase();
-          if (seenCodes.has(norm)) {
-            code = null;
-          } else {
-            seenCodes.add(norm);
-          }
+          if (seenCodes.has(norm)) code = null;
+          else seenCodes.add(norm);
         }
         const categoria = item.categoria?.trim() || "Geral";
         const descricao = item.descricao.trim();
         return {
-          inventario_id: input.inventarioId,
           codigo_patrimonial: code,
           descricao,
           categoria,
           localizacao: item.localizacao?.trim() || null,
           grupo_chave: normalizarChaveGrupo(descricao, categoria),
           quantidade_esperada: Math.max(1, Math.round(Number(item.quantidade) || 1)),
-          status_conferencia: "pendente" as const,
-          status_etiqueta: "presente_legivel" as const,
         };
       });
-
-      if (rows.length > 0) {
-        // Inserção em lotes de 200
-        for (let i = 0; i < rows.length; i += 200) {
-          const batch = rows.slice(i, i + 200);
-          const { error: insErr } = await supabase.from("inventario_itens").insert(batch);
-          if (insErr) throw insErr;
-        }
-      }
-
-      const resumo = {
-        total_itens: rows.length,
-        conferidos: 0,
-        pendentes: rows.length,
-        encontrados: 0,
-        nao_encontrados: 0,
-        divergencias: 0,
-        sem_etiqueta: 0,
-        etiquetas_danificadas: 0,
-        bens_extras: 0,
-      };
-
-      const { error: updErr } = await supabase
-        .from("inventarios")
-        .update({
-          pdf_original_url: input.pdfUrl,
-          pdf_original_nome: input.pdfNome,
-          dados_extraidos_json: input.itens as unknown as never,
-          resumo_json: resumo as unknown as never,
-        })
-        .eq("id", input.inventarioId);
-      if (updErr) throw updErr;
-
-      await registrarHistorico(
-        input.inventarioId,
-        "pdf_importado",
-        `${rows.length} registros carregados${input.pdfNome ? ` do PDF ${input.pdfNome}` : ""}.`,
-        input.responsavel,
-      );
+      await callSecureApi("inventario-save-items", {
+        inventarioId: input.inventarioId,
+        responsavel: input.responsavel,
+        pdfUrl: input.pdfUrl,
+        pdfNome: input.pdfNome,
+        itens: input.itens,
+        rows,
+      }, input.inventarioId);
     },
     onSuccess: (_d, vars) => {
       qc.invalidateQueries({ queryKey: ["inventario_detalhe", vars.inventarioId] });
@@ -322,19 +194,7 @@ export const useSaveExtractedItems = () => {
 };
 
 export async function syncResumoInventario(inventarioId: string): Promise<void> {
-  const [itensRes, extrasRes] = await Promise.all([
-    supabase.from("inventario_itens").select("*").eq("inventario_id", inventarioId),
-    supabase.from("inventario_bens_extras").select("*").eq("inventario_id", inventarioId),
-  ]);
-  if (itensRes.error || extrasRes.error) return;
-  const resumo = calcularResumoInventario(
-    (itensRes.data || []) as unknown as InventarioItem[],
-    (extrasRes.data || []) as unknown as BemExtra[],
-  );
-  await supabase
-    .from("inventarios")
-    .update({ resumo_json: resumo as unknown as never })
-    .eq("id", inventarioId);
+  await callSecureApi("inventario-sync-resumo", { inventarioId }, inventarioId);
 }
 
 type DetalheCache = {
@@ -343,86 +203,52 @@ type DetalheCache = {
   bensExtras: BemExtra[];
 };
 
-function syncResumoFromCacheInBackground(
-  qc: ReturnType<typeof useQueryClient>,
-  inventarioId: string,
-): void {
-  const cached = qc.getQueryData<DetalheCache>(["inventario_detalhe", inventarioId]);
-  if (cached) {
-    const resumo = calcularResumoInventario(cached.itens, cached.bensExtras);
-    void supabase
-      .from("inventarios")
-      .update({ resumo_json: resumo as unknown as never })
-      .eq("id", inventarioId);
-  } else {
-    void syncResumoInventario(inventarioId);
-  }
+function syncResumoFromCacheInBackground(qc: ReturnType<typeof useQueryClient>, inventarioId: string): void {
+  void callSecureApi("inventario-sync-resumo", { inventarioId }, inventarioId)
+    .then(() => qc.invalidateQueries({ queryKey: ["inventarios"] }))
+    .catch(() => {});
 }
+
+type ItemUpdateInput = {
+  itemId: string;
+  inventarioId: string;
+  status_conferencia: StatusConferencia;
+  status_etiqueta: StatusEtiqueta;
+  quantidade_encontrada: number | null;
+  metodo_conferencia: MetodoConferencia;
+  observacoes?: string | null;
+};
 
 export const useUpdateInventarioItem = () => {
   const qc = useQueryClient();
   return useMutation({
-    onMutate: async (input: {
-      itemId: string;
-      inventarioId: string;
-      status_conferencia: StatusConferencia;
-      status_etiqueta: StatusEtiqueta;
-      quantidade_encontrada: number | null;
-      metodo_conferencia: MetodoConferencia;
-      observacoes?: string | null;
-    }) => {
+    onMutate: async (input: ItemUpdateInput) => {
       const key = ["inventario_detalhe", input.inventarioId];
       const previous = qc.getQueryData<DetalheCache>(key);
       const now = new Date().toISOString();
       if (previous) {
         qc.setQueryData<DetalheCache>(key, {
           ...previous,
-          itens: previous.itens.map((it) =>
-            it.id === input.itemId
-              ? {
-                  ...it,
-                  status_conferencia: input.status_conferencia,
-                  status_etiqueta: input.status_etiqueta,
-                  quantidade_encontrada: input.quantidade_encontrada,
-                  metodo_conferencia: input.metodo_conferencia,
-                  observacoes: input.observacoes ?? it.observacoes,
-                  conferido_em: now,
-                }
-              : it,
-          ),
+          itens: previous.itens.map((it) => it.id === input.itemId ? {
+            ...it,
+            status_conferencia: input.status_conferencia,
+            status_etiqueta: input.status_etiqueta,
+            quantidade_encontrada: input.quantidade_encontrada,
+            metodo_conferencia: input.metodo_conferencia,
+            observacoes: input.observacoes ?? it.observacoes,
+            conferido_em: now,
+          } : it),
         });
       }
       return { previous, key };
     },
-    mutationFn: async (input: {
-      itemId: string;
-      inventarioId: string;
-      status_conferencia: StatusConferencia;
-      status_etiqueta: StatusEtiqueta;
-      quantidade_encontrada: number | null;
-      metodo_conferencia: MetodoConferencia;
-      observacoes?: string | null;
-    }) => {
-      const { error } = await supabase
-        .from("inventario_itens")
-        .update({
-          status_conferencia: input.status_conferencia,
-          status_etiqueta: input.status_etiqueta,
-          quantidade_encontrada: input.quantidade_encontrada,
-          metodo_conferencia: input.metodo_conferencia,
-          observacoes: input.observacoes ?? null,
-          conferido_em: new Date().toISOString(),
-        })
-        .eq("id", input.itemId);
-      if (error) throw error;
-      syncResumoFromCacheInBackground(qc, input.inventarioId);
+    mutationFn: async (input: ItemUpdateInput) => {
+      await callSecureApi("item-update", input, input.inventarioId);
     },
     onError: (_err, _vars, ctx) => {
-      if (ctx?.previous) {
-        qc.setQueryData(ctx.key, ctx.previous);
-      }
+      if (ctx?.previous) qc.setQueryData(ctx.key, ctx.previous);
     },
-    onSuccess: () => {
+    onSuccess: (_d, vars) => {
       qc.invalidateQueries({ queryKey: ["inventarios"] });
       qc.invalidateQueries({ queryKey: ["inventario_itens_all"] });
     },
@@ -439,21 +265,22 @@ function calcularDistribuicaoGrupo(
     const isLast = i === itens.length - 1;
     const alocado = isLast ? restante : Math.min(esperado, restante);
     restante = Math.max(0, restante - alocado);
-    const status: StatusConferencia =
-      alocado === 0 ? "nao_encontrado" : alocado === esperado ? "encontrado" : "divergencia";
+    const status: StatusConferencia = alocado === 0 ? "nao_encontrado" : alocado === esperado ? "encontrado" : "divergencia";
     return { id: item.id, quantidade_encontrada: alocado, status_conferencia: status };
   });
 }
 
+type GrupoUpdateInput = {
+  inventarioId: string;
+  itens: InventarioItem[];
+  quantidadeEncontradaTotal: number;
+  statusEtiqueta?: StatusEtiqueta;
+};
+
 export const useUpdateGrupoQuantidade = () => {
   const qc = useQueryClient();
   return useMutation({
-    onMutate: async (input: {
-      inventarioId: string;
-      itens: InventarioItem[];
-      quantidadeEncontradaTotal: number;
-      statusEtiqueta?: StatusEtiqueta;
-    }) => {
+    onMutate: async (input: GrupoUpdateInput) => {
       const key = ["inventario_detalhe", input.inventarioId];
       const previous = qc.getQueryData<DetalheCache>(key);
       const now = new Date().toISOString();
@@ -470,7 +297,7 @@ export const useUpdateGrupoQuantidade = () => {
               quantidade_encontrada: patch.quantidade_encontrada,
               status_conferencia: patch.status_conferencia,
               status_etiqueta: input.statusEtiqueta ?? it.status_etiqueta,
-              metodo_conferencia: "quantidade",
+              metodo_conferencia: "quantidade" as const,
               conferido_em: now,
             };
           }),
@@ -478,59 +305,16 @@ export const useUpdateGrupoQuantidade = () => {
       }
       return { previous, key };
     },
-    mutationFn: async (input: {
-      inventarioId: string;
-      itens: InventarioItem[];
-      quantidadeEncontradaTotal: number;
-      statusEtiqueta?: StatusEtiqueta;
-    }) => {
-      const now = new Date().toISOString();
-      const dist = calcularDistribuicaoGrupo(input.itens, input.quantidadeEncontradaTotal);
-
-      // Agrupa atualizações idênticas em lotes paralelos (.in) em vez de 1 requisição por item
-      const buckets = new Map<
-        string,
-        { ids: string[]; quantidade_encontrada: number; status_conferencia: StatusConferencia }
-      >();
-      for (const d of dist) {
-        const bKey = `${d.status_conferencia}:${d.quantidade_encontrada}`;
-        const existing = buckets.get(bKey);
-        if (existing) {
-          existing.ids.push(d.id);
-        } else {
-          buckets.set(bKey, {
-            ids: [d.id],
-            quantidade_encontrada: d.quantidade_encontrada,
-            status_conferencia: d.status_conferencia,
-          });
-        }
-      }
-
-      await Promise.all(
-        Array.from(buckets.values()).map(async (bucket) => {
-          const payload: Record<string, unknown> = {
-            quantidade_encontrada: bucket.quantidade_encontrada,
-            status_conferencia: bucket.status_conferencia,
-            metodo_conferencia: "quantidade",
-            conferido_em: now,
-          };
-          if (input.statusEtiqueta) {
-            payload.status_etiqueta = input.statusEtiqueta;
-          }
-          const { error } = await supabase
-            .from("inventario_itens")
-            .update(payload)
-            .in("id", bucket.ids);
-          if (error) throw error;
-        }),
-      );
-
-      syncResumoFromCacheInBackground(qc, input.inventarioId);
+    mutationFn: async (input: GrupoUpdateInput) => {
+      const updates = calcularDistribuicaoGrupo(input.itens, input.quantidadeEncontradaTotal);
+      await callSecureApi("grupo-update", {
+        inventarioId: input.inventarioId,
+        updates,
+        statusEtiqueta: input.statusEtiqueta,
+      }, input.inventarioId);
     },
     onError: (_err, _vars, ctx) => {
-      if (ctx?.previous) {
-        qc.setQueryData(ctx.key, ctx.previous);
-      }
+      if (ctx?.previous) qc.setQueryData(ctx.key, ctx.previous);
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["inventarios"] });
@@ -551,22 +335,7 @@ export const useAddBemExtra = () => {
       observacoes?: string;
       autor?: string;
     }) => {
-      const { error } = await supabase.from("inventario_bens_extras").insert({
-        inventario_id: input.inventarioId,
-        descricao: input.descricao.trim(),
-        quantidade: Math.max(1, Math.round(input.quantidade || 1)),
-        codigo_patrimonial: input.codigo_patrimonial?.trim() || null,
-        localizacao: input.localizacao?.trim() || null,
-        observacoes: input.observacoes?.trim() || null,
-      });
-      if (error) throw error;
-      await syncResumoInventario(input.inventarioId);
-      await registrarHistorico(
-        input.inventarioId,
-        "bem_extra_adicionado",
-        `Bem extra adicionado: ${input.descricao.trim()} (Qtd: ${input.quantidade}).`,
-        input.autor,
-      );
+      await callSecureApi("extra-add", input, input.inventarioId);
     },
     onSuccess: (_d, vars) => {
       qc.invalidateQueries({ queryKey: ["inventario_detalhe", vars.inventarioId] });
@@ -580,9 +349,7 @@ export const useRemoveBemExtra = () => {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (input: { id: string; inventarioId: string }) => {
-      const { error } = await supabase.from("inventario_bens_extras").delete().eq("id", input.id);
-      if (error) throw error;
-      await syncResumoInventario(input.inventarioId);
+      await callSecureApi("extra-remove", input, input.inventarioId);
     },
     onSuccess: (_d, vars) => {
       qc.invalidateQueries({ queryKey: ["inventario_detalhe", vars.inventarioId] });
@@ -602,59 +369,13 @@ export const useConcluirInventario = () => {
     }) => {
       const fileName = `inventario-${input.inventario.igreja_nome.replace(/[^a-zA-Z0-9]+/g, "_")}-${input.inventario.data_inventario}.pdf`;
       const relatorioUrl = await uploadInventoryPdf(input.relatorioBlob, "relatorios", fileName);
-
-      let envioId: string | null = input.inventario.envio_documento_id;
-      let arquivado = input.inventario.arquivado_documentos;
-
-      if (input.arquivarEmDocumentos && !arquivado) {
-        const mesRef = input.inventario.data_inventario.slice(0, 7);
-        const protocolo = gerarProtocolo();
-        const { data: envio, error: envioErr } = await supabase
-          .from("envios")
-          .insert({
-            igreja_id: input.inventario.igreja_id,
-            igreja_nome: input.inventario.igreja_nome,
-            tipo_formulario: "14.5 Ata de inventário de bens móveis",
-            nome_responsavel: input.inventario.responsavel,
-            arquivo_nome: fileName,
-            arquivo_url: relatorioUrl,
-            mes_referencia: mesRef,
-            protocolo,
-          })
-          .select()
-          .single();
-        if (envioErr) throw envioErr;
-        envioId = envio.id;
-        arquivado = true;
-        await registrarHistorico(
-          input.inventario.id,
-          "arquivado_documentos",
-          `Relatório arquivado em Documentos (Protocolo ${protocolo}).`,
-          input.inventario.responsavel,
-        );
-      }
-
-      await syncResumoInventario(input.inventario.id);
-
-      const { error } = await supabase
-        .from("inventarios")
-        .update({
-          status: "concluido",
-          relatorio_final_url: relatorioUrl,
-          arquivado_documentos: arquivado,
-          envio_documento_id: envioId,
-        })
-        .eq("id", input.inventario.id);
-      if (error) throw error;
-
-      await registrarHistorico(
-        input.inventario.id,
-        "concluido",
-        "Inventário concluído e relatório final gerado.",
-        input.inventario.responsavel,
-      );
-
-      return { relatorioUrl, arquivado };
+      return callSecureApi<{ relatorioUrl: string; arquivado: boolean }>("inventario-concluir", {
+        inventarioId: input.inventario.id,
+        relatorioUrl,
+        arquivarEmDocumentos: input.arquivarEmDocumentos,
+        fileName,
+        protocolo: gerarProtocolo(),
+      }, input.inventario.id);
     },
     onSuccess: (_d, vars) => {
       qc.invalidateQueries({ queryKey: ["inventario_detalhe", vars.inventario.id] });

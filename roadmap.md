@@ -8,3 +8,6 @@
 - [x] ETAPA 6 — Implementar conferência por quantidade, câmera (QR/código de barras) e busca manual, controle de etiquetas e bens extras
 - [x] ETAPA 7 — Implementar gerador de relatórios PDF (7 tipos), integração de arquivamento na área Documentos e Dashboard Administrativa de Inventário
 - [x] ETAPA 8 — Criar testes das regras de negócio, testar edge function e fluxos no navegador e verificar sistema original
+- [x] SEGURANÇA — Restringir envios e dados de inventário com sessão administrativa e chaves por inventário
+- [x] SEGURANÇA — Testar envio público, painel administrativo, conferência e permissões bloqueadas
+- [x] SEGURANÇA — Atualizar os cinco achados selecionados após a verificação

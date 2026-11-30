@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
+import { callSecureApi, clearAdminToken, getAdminToken, setAdminToken } from "@/lib/secureApi";
 
 type UserRole = "user" | "admin" | null;
 
@@ -11,43 +12,56 @@ interface AuthContextType {
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
-const STORAGE_KEY = "ccb_admin_session";
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [role, setRole] = useState<UserRole>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    try {
-      if (localStorage.getItem(STORAGE_KEY) === "admin") setRole("admin");
-    } catch {}
-    setLoading(false);
+    let active = true;
+    const validate = async () => {
+      const token = getAdminToken();
+      if (!token) {
+        if (active) setLoading(false);
+        return;
+      }
+      try {
+        const result = await callSecureApi<{ valid: boolean }>("admin-validate");
+        if (!active) return;
+        if (result.valid) setRole("admin");
+        else clearAdminToken();
+      } catch {
+        if (active) clearAdminToken();
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    void validate();
+    return () => { active = false; };
   }, []);
 
   const login = useCallback(async (username: string, password: string) => {
-    if (username.trim() === "Admin" && password === "123456") {
-      try { localStorage.setItem(STORAGE_KEY, "admin"); } catch {}
+    try {
+      const result = await callSecureApi<{ token: string }>("admin-login", { username, password });
+      if (!result.token) return { ok: false, error: "Não foi possível iniciar a sessão." };
+      setAdminToken(result.token);
       setRole("admin");
       return { ok: true };
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : "Credenciais inválidas." };
     }
-    return { ok: false, error: "Credenciais inválidas." };
   }, []);
 
   const logout = useCallback(async () => {
-    try { localStorage.removeItem(STORAGE_KEY); } catch {}
+    try {
+      await callSecureApi("admin-logout");
+    } catch {}
+    clearAdminToken();
     setRole(null);
   }, []);
 
   return (
-    <AuthContext.Provider
-      value={{
-        isAuthenticated: role === "admin",
-        role,
-        loading,
-        login,
-        logout,
-      }}
-    >
+    <AuthContext.Provider value={{ isAuthenticated: role === "admin", role, loading, login, logout }}>
       {children}
     </AuthContext.Provider>
   );

@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { igrejas as igrejasFixas, type Igreja } from "@/data/churches";
+import { callSecureApi } from "@/lib/secureApi";
 
 export interface Envio {
   id: string;
@@ -100,12 +101,8 @@ export const useEnvios = () => {
   return useQuery({
     queryKey: ["envios"],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from('envios')
-        .select('*')
-        .order('data_envio', { ascending: false });
-      if (error) throw error;
-      return (data || []) as Envio[];
+      const result = await callSecureApi<{ envios: Envio[] }>("envios-list");
+      return result.envios || [];
     },
   });
 };
@@ -115,30 +112,18 @@ export const useAddEnvio = () => {
   return useMutation({
     mutationFn: async (envio: Omit<Envio, "id" | "protocolo" | "data_envio"> & { file?: File }) => {
       let arquivo_url = envio.arquivo_url;
-      
-      // Upload file to storage if provided
-      if (envio.file) {
-        arquivo_url = await uploadFile(envio.file, 'envios');
-      }
-      
-      const protocolo = gerarProtocolo();
-      const { data, error } = await supabase
-        .from('envios')
-        .insert({
-          igreja_id: envio.igreja_id,
-          igreja_nome: envio.igreja_nome,
-          tipo_formulario: envio.tipo_formulario,
-          nome_responsavel: envio.nome_responsavel,
-          arquivo_nome: envio.arquivo_nome,
-          arquivo_url,
-          mes_referencia: envio.mes_referencia || getMesReferencia(),
-          protocolo,
-        })
-        .select()
-        .single();
-      
-      if (error) throw error;
-      return data as Envio;
+      if (envio.file) arquivo_url = await uploadFile(envio.file, 'envios');
+      const result = await callSecureApi<{ envio: Envio }>("envios-create", {
+        igreja_id: envio.igreja_id,
+        igreja_nome: envio.igreja_nome,
+        tipo_formulario: envio.tipo_formulario,
+        nome_responsavel: envio.nome_responsavel,
+        arquivo_nome: envio.arquivo_nome,
+        arquivo_url,
+        mes_referencia: envio.mes_referencia || getMesReferencia(),
+        protocolo: gerarProtocolo(),
+      });
+      return result.envio;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["envios"] });
@@ -150,11 +135,7 @@ export const useRemoveEnvio = () => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase
-        .from('envios')
-        .delete()
-        .eq('id', id);
-      if (error) throw error;
+      await callSecureApi("envios-delete", { id });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["envios"] });

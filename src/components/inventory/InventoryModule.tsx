@@ -21,6 +21,7 @@ import {
   useDeleteInventario,
 } from "@/lib/inventoryStorage";
 import { formatarDataBR, type InventarioRecord } from "@/lib/inventoryUtils";
+import { hasInventoryAccess } from "@/lib/secureApi";
 import InventoryImportStep from "./InventoryImportStep";
 import InventoryCheckStep from "./InventoryCheckStep";
 import InventoryExtrasAndSummary from "./InventoryExtrasAndSummary";
@@ -45,7 +46,7 @@ const InventoryModule: React.FC = () => {
 
   const igrejaFilterId = selectedIgrejaId ? Number(selectedIgrejaId) : undefined;
   const { data: inventarios = [], isLoading: loadingList } = useInventarios(igrejaFilterId);
-  const { data: detalhe, isLoading: loadingDetalhe } = useInventarioDetalhe(activeInventarioId);
+  const { data: detalhe, isLoading: loadingDetalhe, error: detalheError } = useInventarioDetalhe(activeInventarioId);
   const createInventario = useCreateInventario();
   const updateInventario = useUpdateInventario();
   const deleteInventario = useDeleteInventario();
@@ -268,6 +269,11 @@ const InventoryModule: React.FC = () => {
   };
 
   const openExisting = (invId: string, hasItems: boolean, isConcluded: boolean) => {
+    if (!hasInventoryAccess(invId)) {
+      setFormError("Este inventário está protegido. Peça acesso ao administrador.");
+      return;
+    }
+    setFormError("");
     setActiveInventarioId(invId);
     if (isConcluded) setStep("summary");
     else if (hasItems) setStep("check");
@@ -276,6 +282,16 @@ const InventoryModule: React.FC = () => {
 
   // Fluxo de inventário ativo
   if (activeInventarioId) {
+    if (detalheError) {
+      return (
+        <div className="bg-card rounded-2xl card-shadow p-6 space-y-3 text-center">
+          <p className="text-sm text-destructive">{detalheError instanceof Error ? detalheError.message : "Não foi possível abrir o inventário."}</p>
+          <button type="button" onClick={() => setActiveInventarioId(null)} className="text-sm font-semibold text-primary underline">
+            Voltar ao histórico
+          </button>
+        </div>
+      );
+    }
     if (loadingDetalhe || !detalhe) {
       return (
         <div className="bg-card rounded-2xl card-shadow p-8 flex items-center justify-center gap-2 text-sm text-muted-foreground">
@@ -494,6 +510,7 @@ const InventoryModule: React.FC = () => {
               const total = inv.resumo_json?.total_itens ?? 0;
               const conf = inv.resumo_json?.conferidos ?? 0;
               const isDone = inv.status === "concluido";
+              const canAccess = hasInventoryAccess(inv.id);
               return (
                 <div
                   key={inv.id}
@@ -503,7 +520,7 @@ const InventoryModule: React.FC = () => {
                     <div className="min-w-0">
                       <p className="font-bold text-sm text-foreground truncate">{inv.igreja_nome}</p>
                       <p className="text-xs text-muted-foreground">
-                        {formatarDataBR(inv.data_inventario)} · {inv.responsavel}
+                        {formatarDataBR(inv.data_inventario)}{inv.responsavel ? ` · ${inv.responsavel}` : ""}
                       </p>
                     </div>
                     <span
@@ -521,42 +538,48 @@ const InventoryModule: React.FC = () => {
                       Conferidos: <strong className="text-foreground">{conf}/{total}</strong>
                     </span>
                     <div className="flex items-center gap-1.5 flex-wrap justify-end">
-                      {inv.relatorio_final_url && (
-                        <a
-                          href={inv.relatorio_final_url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="px-2.5 py-1.5 rounded-lg bg-card text-foreground font-bold flex items-center gap-1 border border-border"
-                        >
-                          <FileDown className="w-3.5 h-3.5" />
-                          PDF
-                        </a>
+                      {canAccess ? (
+                        <>
+                          {inv.relatorio_final_url && (
+                            <a
+                              href={inv.relatorio_final_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="px-2.5 py-1.5 rounded-lg bg-card text-foreground font-bold flex items-center gap-1 border border-border"
+                            >
+                              <FileDown className="w-3.5 h-3.5" />
+                              PDF
+                            </a>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(inv)}
+                            className="p-1.5 rounded-lg bg-card text-foreground border border-border hover:bg-primary hover:text-primary-foreground transition-colors"
+                            title="Editar inventário"
+                            aria-label={`Editar inventário de ${inv.igreja_nome}`}
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeletingInv(inv)}
+                            className="p-1.5 rounded-lg bg-card text-destructive border border-border hover:bg-destructive hover:text-destructive-foreground transition-colors"
+                            title="Excluir inventário"
+                            aria-label={`Excluir inventário de ${inv.igreja_nome}`}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openExisting(inv.id, total > 0, isDone)}
+                            className="px-3 py-1.5 rounded-lg bg-primary text-primary-foreground font-bold"
+                          >
+                            {isDone ? "EDITAR / ABRIR" : "CONTINUAR"}
+                          </button>
+                        </>
+                      ) : (
+                        <span className="text-[11px] font-semibold">Protegido</span>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => openEditModal(inv)}
-                        className="p-1.5 rounded-lg bg-card text-foreground border border-border hover:bg-primary hover:text-primary-foreground transition-colors"
-                        title="Editar inventário"
-                        aria-label={`Editar inventário de ${inv.igreja_nome}`}
-                      >
-                        <Pencil className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDeletingInv(inv)}
-                        className="p-1.5 rounded-lg bg-card text-destructive border border-border hover:bg-destructive hover:text-destructive-foreground transition-colors"
-                        title="Excluir inventário"
-                        aria-label={`Excluir inventário de ${inv.igreja_nome}`}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => openExisting(inv.id, total > 0, isDone)}
-                        className="px-3 py-1.5 rounded-lg bg-primary text-primary-foreground font-bold"
-                      >
-                        {isDone ? "EDITAR / ABRIR" : "CONTINUAR"}
-                      </button>
                     </div>
                   </div>
                 </div>
