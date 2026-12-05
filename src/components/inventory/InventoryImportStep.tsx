@@ -75,11 +75,18 @@ const InventoryImportStep: React.FC<InventoryImportStepProps> = ({ inventario, i
           ? { fileBase64: await fileToBase64(file), filename: file.name }
           : { fileUrl: url, filename: file.name };
 
-        const result = await extrairItensDoPdf(payload);
-        setItens(result.itens);
-        setObsDoc(result.observacoes_documento);
-        if (result.itens.length === 0) {
-          setError("Nenhum bem foi identificado automaticamente no PDF. Você pode adicionar os itens manualmente abaixo.");
+        try {
+          const result = await extrairItensDoPdf(payload);
+          setItens(result.itens);
+          setObsDoc(result.observacoes_documento);
+          if (result.itens.length === 0) {
+            setError("Nenhum bem foi identificado automaticamente no PDF. Você pode adicionar os itens manualmente abaixo.");
+          }
+        } catch (ocrErr) {
+          const msg = ocrErr instanceof Error ? ocrErr.message : "Erro ao processar OCR.";
+          setError(
+            `${msg} Envie o PDF original gerado pelo sistema (SIGA) ou adicione os itens manualmente abaixo.`,
+          );
         }
       }
     } catch (err) {

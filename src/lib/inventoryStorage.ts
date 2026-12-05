@@ -44,7 +44,24 @@ export async function extrairItensDoPdf(params: {
   filename: string;
 }): Promise<{ itens: ExtractedInventoryItem[]; observacoes_documento: string | null }> {
   const { data, error } = await supabase.functions.invoke("parse-inventory-pdf", { body: params });
-  if (error) throw new Error(error.message || "Não foi possível interpretar o PDF.");
+  if (error) {
+    let message = "Não foi possível interpretar o PDF automaticamente no servidor.";
+    try {
+      const context = (error as { context?: Response }).context;
+      if (context) {
+        const text = await context.text();
+        const parsed = JSON.parse(text);
+        message = parsed?.error || parsed?.message || message;
+      } else if (error.message && !/non-2xx/i.test(error.message)) {
+        message = error.message;
+      }
+    } catch {
+      if (error.message && !/non-2xx/i.test(error.message)) {
+        message = error.message;
+      }
+    }
+    throw new Error(message);
+  }
   if (data?.error) throw new Error(data.error);
   return {
     itens: Array.isArray(data?.itens) ? data.itens : [],

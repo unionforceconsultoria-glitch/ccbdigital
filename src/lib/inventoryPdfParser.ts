@@ -1,4 +1,12 @@
 import type { ExtractedInventoryItem } from "@/lib/inventoryUtils";
+import {
+  PDFArray,
+  PDFDict,
+  PDFDocument,
+  PDFName,
+  PDFRawStream,
+  decodePDFRawStream,
+} from "pdf-lib";
 
 export interface PdfTextToken {
   str: string;
@@ -19,7 +27,7 @@ interface ColumnLayout {
 
 const CODE_PATTERN = /^(\d{1,3}[-/]\d{3,6})\s*\/\s*(\d{2,8})$/;
 const CHURCH_CODE_IN_LOCALIDADE = /(\d{2}[-/]\d{3,6})/;
-const FOOTER_SKIP_RE = /\b(total|cnpj|página|pagina|relatório de bens|relatorio de bens|emissão|emissao)\b/i;
+const FOOTER_SKIP_RE = /\b(total|cnpj|página|pagina|relatório de bens|relatorio de bens|emissão|emissao|emitido em|siga\s*-)\b/i;
 
 export function classificarCategoriaPorDescricao(descricao: string): string {
   const d = descricao.toLowerCase();
@@ -70,7 +78,7 @@ function detectColumnLayout(tokens: PdfTextToken[]): ColumnLayout | null {
     const conta = row.find((t) => /^conta$/i.test(t.str.trim()));
     const dep = row.find((t) => /^depend[êe]ncia$/i.test(t.str.trim()));
     const dtAq = row
-      .filter((t) => /^(dt\.?|aquisi[çc][ãa]o)$/i.test(t.str.trim()) && t.x > (dep?.x ?? 0))
+      .filter((t) => /^(dt\.?|aquisi[çc][ãa]o)/i.test(t.str.trim()) && t.x > (dep?.x ?? 0))
       .sort((a, b) => a.x - b.x)[0];
     if (fornecedor && localidade && dep) {
       return {
@@ -154,11 +162,15 @@ export function parseCcbReportPages(pagesTokens: PdfTextToken[][]): ExtractedInv
     const anchors = codeLines.filter((l) => CODE_PATTERN.test(l.text));
     if (anchors.length === 0) continue;
 
-    // Identifica limite inferior de rodapé ("Total" ou fim da tabela)
-    const totalToken = bodyTokens
-      .filter((t) => /^total$/i.test(t.str.trim()) && t.y < anchors[anchors.length - 1]!.y)
+    // Identifica limite inferior de rodapé ("Total", "SIGA -", "Emitido em", "Folha")
+    const footerToken = bodyTokens
+      .filter(
+        (t) =>
+          /^(total$|siga\s*-|emitido em|folha\s+\d)/i.test(t.str.trim()) &&
+          t.y < anchors[anchors.length - 1]!.y - 3,
+      )
       .sort((a, b) => b.y - a.y)[0];
-    const footerY = totalToken ? totalToken.y + 3 : 20;
+    const footerY = footerToken ? footerToken.y + 3 : 20;
 
     for (let i = 0; i < anchors.length; i++) {
       const anchor = anchors[i]!;
@@ -169,7 +181,12 @@ export function parseCcbReportPages(pagesTokens: PdfTextToken[][]): ExtractedInv
       const bandTokens = bodyTokens.filter((t) => t.y <= bandTop && t.y > bandBottom);
 
       const nomeRaw = joinTokensInOrder(
-        bandTokens.filter((t) => t.x >= layout!.nomeStartX && t.x < layout!.nomeEndX),
+        bandTokens.filter(
+          (t) =>
+            t.x >= layout!.nomeStartX &&
+            t.x < layout!.nomeEndX &&
+            !FOOTER_SKIP_RE.test(t.str),
+        ),
       );
       if (!nomeRaw || FOOTER_SKIP_RE.test(nomeRaw)) continue;
 
@@ -200,14 +217,162 @@ export function parseCcbReportPages(pagesTokens: PdfTextToken[][]): ExtractedInv
   return results;
 }
 
+function bytesToLatin1(bytes: Uint8Array): string {
+  let out = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    out += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return out;
+}
+
+function parseToUnicodeCMap(cmapStr: string): Map<number, string> {
+  const map = new Map<number, string>();
+  for (const m of cmapStr.matchAll(/beginbfchar([\s\S]*?)endbfchar/g)) {
+    for (const line of m[1].matchAll(/<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>/g)) {
+      const gid = parseInt(line[1], 16);
+      const hex = line[2];
+      let text = "";
+      for (let i = 0; i < hex.length; i += 4) {
+        text += String.fromCharCode(parseInt(hex.slice(i, i + 4), 16));
+      }
+      map.set(gid, text);
+    }
+  }
+  for (const m of cmapStr.matchAll(/beginbfrange([\s\S]*?)endbfrange/g)) {
+    for (const line of m[1].matchAll(/<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>/g)) {
+      const start = parseInt(line[1], 16);
+      const end = parseInt(line[2], 16);
+      let dst = parseInt(line[3], 16);
+      for (let gid = start; gid <= end; gid++, dst++) {
+        map.set(gid, String.fromCharCode(dst));
+      }
+    }
+  }
+  return map;
+}
+
+function decodeHexWithMap(hex: string, map?: Map<number, string>): string {
+  if (!map || map.size === 0) {
+    let out = "";
+    const step = hex.length >= 4 && hex.slice(0, 2) === "00" ? 4 : 2;
+    for (let i = 0; i + step <= hex.length; i += step) {
+      out += String.fromCharCode(parseInt(hex.slice(i, i + step), 16));
+    }
+    return out;
+  }
+  let out = "";
+  for (let i = 0; i + 4 <= hex.length; i += 4) {
+    out += map.get(parseInt(hex.slice(i, i + 4), 16)) ?? "";
+  }
+  return out;
+}
+
+async function extractPagesTokensWithPdfLib(buffer: ArrayBuffer): Promise<PdfTextToken[][]> {
+  const doc = await PDFDocument.load(buffer, { ignoreEncryption: true });
+  const pagesTokens: PdfTextToken[][] = [];
+
+  for (let p = 0; p < doc.getPageCount(); p++) {
+    const page = doc.getPage(p);
+    const { height: pageHeight } = page.getSize();
+    const resources = page.node.Resources();
+    const fontMaps: Record<string, Map<number, string>> = {};
+
+    if (resources) {
+      const fontsEntry = resources.get(PDFName.of("Font"));
+      const fontsDict = fontsEntry ? doc.context.lookup(fontsEntry) : undefined;
+      if (fontsDict instanceof PDFDict) {
+        for (const [k, v] of fontsDict.entries()) {
+          const fontObj = doc.context.lookup(v);
+          if (fontObj instanceof PDFDict) {
+            const toUniRef = fontObj.get(PDFName.of("ToUnicode"));
+            if (toUniRef) {
+              const stream = doc.context.lookup(toUniRef);
+              if (stream instanceof PDFRawStream) {
+                fontMaps[k.toString()] = parseToUnicodeCMap(
+                  bytesToLatin1(decodePDFRawStream(stream).decode()),
+                );
+              }
+            }
+          }
+        }
+      }
+    }
+
+    const contents = page.node.Contents();
+    const refs = contents instanceof PDFArray ? contents.asArray() : contents ? [contents] : [];
+    let streamStr = "";
+    for (const r of refs) {
+      const obj = doc.context.lookup(r);
+      if (obj instanceof PDFRawStream) {
+        streamStr += bytesToLatin1(decodePDFRawStream(obj).decode()) + "\n";
+      }
+    }
+
+    const isTopDown = /1\.?0*\s+0\.?0*\s+0\.?0*\s+-1\.?0*\s+[\d.-]+\s+[\d.-]+\s+cm/.test(streamStr);
+    const tokens: PdfTextToken[] = [];
+    let currentFont = "";
+
+    for (const bt of streamStr.matchAll(/BT([\s\S]*?)ET/g)) {
+      let x = 0;
+      let y = 0;
+      const tokenRe =
+        /(\/[A-Za-z0-9_.-]+)\s+[-.\d]+\s+Tf|([-.\d]+)\s+([-.\d]+)\s+Td|1\s+0\s+0\s+1\s+([-.\d]+)\s+([-.\d]+)\s+Tm|<([0-9a-fA-F\s]+)>\s*Tj|\(([^)]*)\)\s*Tj|\[([^\]]+)\]\s*TJ/g;
+      let m: RegExpExecArray | null;
+      while ((m = tokenRe.exec(bt[1])) !== null) {
+        if (m[1]) {
+          currentFont = m[1];
+        } else if (m[2] !== undefined) {
+          x += parseFloat(m[2]);
+          y += parseFloat(m[3]);
+        } else if (m[4] !== undefined) {
+          x = parseFloat(m[4]);
+          y = parseFloat(m[5]);
+        } else if (m[6] !== undefined) {
+          const txt = decodeHexWithMap(m[6].replace(/\s+/g, ""), fontMaps[currentFont]);
+          if (txt.trim()) tokens.push({ x, y: isTopDown ? pageHeight - y : y, str: txt });
+        } else if (m[7] !== undefined) {
+          if (m[7].trim()) tokens.push({ x, y: isTopDown ? pageHeight - y : y, str: m[7] });
+        } else if (m[8] !== undefined) {
+          let txt = "";
+          for (const sub of m[8].matchAll(/<([0-9a-fA-F\s]+)>|\(([^)]*)\)/g)) {
+            if (sub[1]) txt += decodeHexWithMap(sub[1].replace(/\s+/g, ""), fontMaps[currentFont]);
+            else if (sub[2]) txt += sub[2];
+          }
+          if (txt.trim()) tokens.push({ x, y: isTopDown ? pageHeight - y : y, str: txt });
+        }
+      }
+    }
+
+    pagesTokens.push(tokens);
+  }
+
+  return pagesTokens;
+}
+
 /**
- * Tenta ler o PDF localmente no navegador (~150-300ms) usando pdfjs-dist.
- * Retorna lista vazia se o PDF for digitalizado (imagem) ou de outro layout,
- * permitindo fallback automático para a leitura por IA/OCR no servidor.
+ * Lê o PDF localmente no navegador (~50-300ms): primeiro tenta com pdf-lib (sem worker externo)
+ * e, se necessário, usa pdfjs-dist. Retorna lista vazia apenas quando o PDF for imagem digitalizada
+ * ou de outro layout, acionando o fallback por IA/OCR no servidor.
  */
 export async function extrairItensDoPdfLocal(
   file: File,
 ): Promise<{ itens: ExtractedInventoryItem[]; observacoes_documento: string | null }> {
+  const buffer = await file.arrayBuffer();
+
+  try {
+    const pagesTokens = await extractPagesTokensWithPdfLib(buffer);
+    const itens = parseCcbReportPages(pagesTokens);
+    if (itens.length > 0) {
+      return {
+        itens,
+        observacoes_documento: `Leitura rápida concluída: ${itens.length} itens extraídos de ${pagesTokens.length} página(s).`,
+      };
+    }
+  } catch (err) {
+    console.warn("[inventoryPdfParser] Fallback para pdfjs-dist:", err);
+  }
+
   try {
     const [pdfjsLib, workerMod] = await Promise.all([
       import("pdfjs-dist"),
@@ -217,7 +382,6 @@ export async function extrairItensDoPdfLocal(
       pdfjsLib.GlobalWorkerOptions.workerSrc = workerMod.default;
     }
 
-    const buffer = await file.arrayBuffer();
     const loadingTask = pdfjsLib.getDocument({
       data: new Uint8Array(buffer),
       useSystemFonts: true,
@@ -251,7 +415,6 @@ export async function extrairItensDoPdfLocal(
     return { itens: [], observacoes_documento: null };
   } catch (err) {
     console.warn("[inventoryPdfParser] Fallback para OCR no servidor:", err);
-    // Qualquer falha na leitura local aciona automaticamente o fallback por IA/OCR
     return { itens: [], observacoes_documento: null };
   }
 }
