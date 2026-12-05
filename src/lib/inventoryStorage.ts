@@ -167,12 +167,13 @@ export const useSaveExtractedItems = () => {
         }
         const categoria = item.categoria?.trim() || "Geral";
         const descricao = item.descricao.trim();
+        const localizacao = item.localizacao?.trim() || null;
         return {
           codigo_patrimonial: code,
           descricao,
           categoria,
-          localizacao: item.localizacao?.trim() || null,
-          grupo_chave: normalizarChaveGrupo(descricao, categoria),
+          localizacao,
+          grupo_chave: normalizarChaveGrupo(descricao, categoria, localizacao),
           quantidade_esperada: Math.max(1, Math.round(Number(item.quantidade) || 1)),
         };
       });

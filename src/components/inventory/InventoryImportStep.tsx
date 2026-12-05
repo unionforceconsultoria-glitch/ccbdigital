@@ -131,7 +131,7 @@ const InventoryImportStep: React.FC<InventoryImportStepProps> = ({ inventario, i
     const map = new Map<string, { descricao: string; categoria: string; total: number; itens: ExtractedInventoryItem[] }>();
     for (const item of itens) {
       if (!item.descricao.trim()) continue;
-      const key = normalizarChaveGrupo(item.descricao, item.categoria);
+      const key = normalizarChaveGrupo(item.descricao, item.categoria, item.localizacao);
       const existing = map.get(key);
       const qty = Math.max(1, Number(item.quantidade) || 1);
       if (existing) {

@@ -122,43 +122,6 @@ function stripAccentsLower(s: string): string {
     .toLowerCase();
 }
 
-interface BancoMetragemInfo {
-  chave: string;
-  titulo: string | null;
-}
-
-/**
- * Identifica bancos / genuflexórios e extrai a metragem (ex.: 2,34 m, 1,50 m).
- * Bancos e genuflexórios com a mesma metragem são agrupados juntos, independentemente
- * de variações na descrição ou da dependência/OBS; metragens diferentes ficam separadas.
- */
-function analisarBancoOuGenuflexorio(descricao: string): BancoMetragemInfo | null {
-  const norm = stripAccentsLower(descricao);
-  if (!/\b(bancos?|genuflexorios?)\b/.test(norm)) return null;
-
-  const metragemMatch = norm.match(/(\d+(?:[.,]\d{1,3})?)\s*m(?:ts?|etros?)?\b/);
-  if (metragemMatch) {
-    const rawNum = metragemMatch[1]!.replace(",", ".");
-    const parsed = Number.parseFloat(rawNum);
-    if (!Number.isNaN(parsed) && parsed > 0) {
-      const decimalsPart = rawNum.split(".")[1] || "";
-      const useThreeDecimals = decimalsPart.length === 3 && !decimalsPart.endsWith("0");
-      const canonical = useThreeDecimals ? parsed.toFixed(3) : parsed.toFixed(2);
-      const display = canonical.replace(".", ",");
-      return {
-        chave: `banco_genuflexorio::${canonical}m`,
-        titulo: `Banco de madeira / Genuflexório — ${display} m`,
-      };
-    }
-  }
-
-  if (/\binfantil\b/.test(norm)) {
-    return { chave: "banco_genuflexorio::infantil", titulo: null };
-  }
-
-  return { chave: "banco_genuflexorio::sem_metragem", titulo: null };
-}
-
 /**
  * Extrai a dependência efetiva do item, priorizando observações de ambiente (ex.: "OBS: SALINHA DE ORAÇÃO")
  * quando presentes na descrição e usando a coluna localização/dependência como padrão.
@@ -173,7 +136,7 @@ export function extrairDependenciaItem(descricao: string, localizacao?: string |
 }
 
 /**
- * Resume as dependências de um grupo (ex.: "SALAO DE CULTO (6) · SALINHA DE ORAÇÃO (9)").
+ * Resume as dependências de um grupo (ex.: "SALAO DE CULTO").
  */
 export function formatarDependenciasGrupo(
   itens: Array<{ descricao: string; localizacao?: string | null; quantidade?: number; quantidade_esperada?: number }>,
@@ -199,38 +162,38 @@ export function formatarDependenciasGrupo(
 }
 
 /**
- * Retorna o título de exibição do grupo (padronizado para bancos/genuflexórios com metragem).
+ * Retorna o título de exibição do grupo.
  */
 export function obterDescricaoGrupo(descricao: string): string {
-  const bancoInfo = analisarBancoOuGenuflexorio(descricao);
-  if (bancoInfo?.titulo) return bancoInfo.titulo;
   return descricao.trim();
 }
 
 /**
- * Normaliza descrição + categoria para agrupar bens idênticos (ex.: 80 bancos de madeira)
- * sem misturar bens com descrições ou categorias diferentes.
- * Para bancos e genuflexórios, agrupa por metragem independente de dependência/OBS.
+ * Normaliza dependência + descrição para unificar bens repetidos SOMENTE quando
+ * pertencem à mesma dependência e têm a mesma descrição.
  */
-export function normalizarChaveGrupo(descricao: string, categoria = "Geral"): string {
-  const bancoInfo = analisarBancoOuGenuflexorio(descricao);
-  if (bancoInfo) return bancoInfo.chave;
-
+export function normalizarChaveGrupo(
+  descricao: string,
+  _categoria = "Geral",
+  localizacao?: string | null,
+): string {
   const clean = (s: string) =>
     stripAccentsLower(s)
       .replace(/[^a-z0-9]+/g, " ")
       .trim();
-  return `${clean(categoria || "geral")}::${clean(descricao)}`;
+  const dep = extrairDependenciaItem(descricao, localizacao) || "sem dependencia";
+  return `${clean(dep)}::${clean(descricao)}`;
 }
 
 
 /**
- * Agrupa itens idênticos preservando todos os códigos patrimoniais individuais.
+ * Agrupa itens idênticos (mesma dependência e mesma descrição) preservando todos os códigos patrimoniais individuais.
  */
 export function agruparItensParaConferencia(itens: InventarioItem[]): GrupoInventario[] {
   const map = new Map<string, InventarioItem[]>();
   for (const item of itens) {
-    const key = normalizarChaveGrupo(item.descricao, item.categoria);
+    const dep = extrairDependenciaItem(item.descricao, item.localizacao);
+    const key = normalizarChaveGrupo(item.descricao, item.categoria, dep);
     const list = map.get(key) || [];
     list.push(item);
     map.set(key, list);
@@ -356,8 +319,8 @@ export function parseCodigoPatrimonial(rawCode: string): ParsedCodigoPatrimonial
   const trimmed = rawCode.trim();
   if (!trimmed) return null;
 
-  // Formato completo com código da igreja (XX-YYYY ou XX/YYYY) + "/" + código do item
-  const fullMatch = trimmed.match(/^(\d{1,4})\s*[-/]\s*(\d{2,6})\s*\/\s*([a-zA-Z0-9]+)$/);
+  // Formato completo com código da igreja (XX-YYYY ou XX/YYYY) + "/" + código do item (opcionalmente seguido de nº dependência ex.: " 127")
+  const fullMatch = trimmed.match(/^(\d{1,4})\s*[-/]\s*(\d{2,6})\s*\/\s*([a-zA-Z0-9]+)(?:\s+\d{1,4})?$/);
   if (fullMatch) {
     const [, regiao, igreja, item] = fullMatch;
     return {
@@ -369,9 +332,10 @@ export function parseCodigoPatrimonial(rawCode: string): ParsedCodigoPatrimonial
   // Formato genérico com uma barra separando prefixo e item (ex.: "4471 / 000001")
   const slashParts = trimmed.split("/").map((p) => p.trim()).filter(Boolean);
   if (slashParts.length === 2) {
+    const itemPart = slashParts[1]!.split(/\s+/)[0] || slashParts[1]!;
     return {
       codigoIgreja: slashParts[0]!.replace(/\s+/g, ""),
-      codigoItem: slashParts[1]!.replace(/\s+/g, ""),
+      codigoItem: itemPart.replace(/\s+/g, ""),
     };
   }
 
@@ -407,6 +371,14 @@ export function encontrarItemPorCodigo(
     (i) => i.codigo_patrimonial && somenteAlfanumerico(i.codigo_patrimonial) === alnum,
   );
   if (byAlnum) return byAlnum;
+
+  // Caso a etiqueta traga sufixo extra de dependência colado ao código completo (ex.: "222925000152127" -> "222925000152")
+  const byPrefix = itens.find((i) => {
+    if (!i.codigo_patrimonial) return false;
+    const storedAlnum = somenteAlfanumerico(i.codigo_patrimonial);
+    return storedAlnum.length >= 8 && alnum.startsWith(storedAlnum);
+  });
+  if (byPrefix) return byPrefix;
 
   const parsedInput = parseCodigoPatrimonial(rawCode);
   if (!parsedInput) return undefined;

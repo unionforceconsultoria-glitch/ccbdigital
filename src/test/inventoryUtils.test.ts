@@ -14,12 +14,13 @@ import { playCompletionSound, playConfirmSound } from "@/lib/inventorySounds";
 
 function makeItem(overrides: Partial<InventarioItem> & { id: string; descricao: string }): InventarioItem {
   const categoria = overrides.categoria ?? "Mobiliário";
+  const localizacao = overrides.localizacao ?? null;
   return {
     inventario_id: "inv-1",
     codigo_patrimonial: null,
     categoria,
-    localizacao: null,
-    grupo_chave: normalizarChaveGrupo(overrides.descricao, categoria),
+    localizacao,
+    grupo_chave: normalizarChaveGrupo(overrides.descricao, categoria, localizacao),
     quantidade_esperada: 1,
     quantidade_encontrada: null,
     status_conferencia: "pendente",
@@ -149,62 +150,67 @@ describe("Inventário Patrimonial — regras de agrupamento e classificação", 
 
     const itensIgreja4471 = [
       makeItem({ id: "1", codigo_patrimonial: "22-4471 / 000001", descricao: "EXTINTOR" }),
+      makeItem({ id: "2", codigo_patrimonial: "22-2925 / 000152", descricao: "BANCO DE MADEIRA" }),
     ];
     expect(encontrarItemPorCodigo(itensIgreja4471, "22-4472 / 000001")).toBeUndefined();
     expect(encontrarItemPorCodigo(itensIgreja4471, "22/4472/001")).toBeUndefined();
+    expect(encontrarItemPorCodigo(itensIgreja4471, "22-2925 / 000152 127")?.id).toBe("2");
+    expect(encontrarItemPorCodigo(itensIgreja4471, "222925000152127")?.id).toBe("2");
   });
 
-  it("agrupa bancos e genuflexórios pela metragem ignorando variações de texto e dependência, exibindo observação das dependências", () => {
+  it("unifica bens repetidos somente quando pertencem à mesma dependência e têm a mesma descrição", () => {
     const itens = [
       makeItem({
         id: "b1",
-        codigo_patrimonial: "22-4471 / 000004",
-        descricao: "1 - BANCO DE MADEIRA / GENUFLEXÓRIO 1 - BANCO DE MADEIRA 2,34M",
-        localizacao: "SALAO DE CULTO",
+        codigo_patrimonial: "22-2925 / 000149",
+        descricao: "13 - BEBEDOURO D'ÁGUA / PURIFICADOR DE ÁGUA 100 LITROS",
+        localizacao: "SANITARIO FEMININO",
       }),
       makeItem({
         id: "b2",
-        codigo_patrimonial: "22-4471 / 000006",
-        descricao: "1 - BANCO DE MADEIRA / GENUFLEXÓRIO 1 - BANCO DE MADEIRA 2,34M OBS: SALINHA DE ORAÇÃO",
-        localizacao: "SALAO DE CULTO",
+        codigo_patrimonial: "22-2925 / 000150",
+        descricao: "13 - BEBEDOURO D'ÁGUA / PURIFICADOR DE ÁGUA 100 LITROS",
+        localizacao: "SANITARIO MASCULINO",
       }),
       makeItem({
         id: "b3",
-        codigo_patrimonial: "22-4471 / 000050",
-        descricao: "1 - BANCO DE MADEIRA / GENUFLEXÓRIO BANCO DE MADEIRA C/ GENUFLEXÓRIO COM 2,34M",
+        codigo_patrimonial: "22-2925 / 000152",
+        descricao: "1 - BANCO DE MADEIRA / GENUFLEXÓRIO COM 2,69M DE COMPRIMENTO",
         localizacao: "SALAO DE CULTO",
       }),
       makeItem({
         id: "b4",
-        codigo_patrimonial: "22-4471 / 000052",
-        descricao: "1 - BANCO DE MADEIRA / GENUFLEXÓRIO 1 - BANCO DE MADEIRA 1,50 M OBS: SALINHA DE ORAÇÃO",
-        localizacao: "SALINHA DE ORAÇÃO",
+        codigo_patrimonial: "22-2925 / 000153",
+        descricao: "1 - BANCO DE MADEIRA / GENUFLEXÓRIO COM 2,69M DE COMPRIMENTO",
+        localizacao: "SALAO DE CULTO",
       }),
       makeItem({
         id: "b5",
-        codigo_patrimonial: "22-4471 / 000053",
-        descricao: "1 - BANCO DE MADEIRA / GENUFLEXÓRIO 1 - BANCO DE MADEIRA 1,50 M OBS: SALINHA DE ORAÇÃO",
-        localizacao: null,
+        codigo_patrimonial: "22-2925 / 000159",
+        descricao: "1 - BANCO DE MADEIRA / GENUFLEXÓRIO COM 2,69M DE COMPRIMENTO",
+        localizacao: "ATRIO ESQUERDO",
       }),
     ];
 
     const grupos = agruparItensParaConferencia(itens);
-    expect(grupos).toHaveLength(2);
+    expect(grupos).toHaveLength(4);
 
-    const grupo234 = grupos.find((g) => g.descricao.includes("2,34 m"))!;
-    expect(grupo234).toBeDefined();
-    expect(grupo234.quantidade_esperada).toBe(3);
-    expect(grupo234.itens.map((i) => i.codigo_patrimonial)).toEqual([
-      "22-4471 / 000004",
-      "22-4471 / 000006",
-      "22-4471 / 000050",
+    const bancosSalao = grupos.find(
+      (g) => g.dependencias === "SALAO DE CULTO" && g.descricao.includes("2,69M"),
+    )!;
+    expect(bancosSalao.quantidade_esperada).toBe(2);
+    expect(bancosSalao.itens.map((i) => i.codigo_patrimonial)).toEqual([
+      "22-2925 / 000152",
+      "22-2925 / 000153",
     ]);
-    expect(grupo234.dependencias).toBe("SALAO DE CULTO (2) · SALINHA DE ORAÇÃO (1)");
 
-    const grupo150 = grupos.find((g) => g.descricao.includes("1,50 m"))!;
-    expect(grupo150).toBeDefined();
-    expect(grupo150.quantidade_esperada).toBe(2);
-    expect(grupo150.dependencias).toBe("SALINHA DE ORAÇÃO");
+    const bancoAtrio = grupos.find((g) => g.dependencias === "ATRIO ESQUERDO")!;
+    expect(bancoAtrio.quantidade_esperada).toBe(1);
+
+    const bebedouroFem = grupos.find((g) => g.dependencias === "SANITARIO FEMININO")!;
+    const bebedouroMasc = grupos.find((g) => g.dependencias === "SANITARIO MASCULINO")!;
+    expect(bebedouroFem.quantidade_esperada).toBe(1);
+    expect(bebedouroMasc.quantidade_esperada).toBe(1);
   });
 
   it("extrai itens localmente do PDF CCB restaurando código da igreja e removendo datas da dependência", () => {
