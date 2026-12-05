@@ -7,7 +7,6 @@ import UserArea from "./pages/UserArea";
 import AdminArea from "./pages/AdminArea";
 import Login from "./pages/Login";
 import NotFound from "./pages/NotFound";
-import Form148Page from "./pages/Form148Page";
 
 const queryClient = new QueryClient();
 
@@ -26,8 +25,6 @@ const App = () => (
         <BrowserRouter>
           <Routes>
             <Route path="/" element={<UserArea />} />
-            <Route path="/preencher-14-8" element={<Form148Page />} />
-            <Route path="/preencher" element={<Form148Page />} />
             <Route path="/admin/login" element={<Login />} />
             <Route
               path="/admin"

@@ -1,10 +1,10 @@
 import { downloadAsPdf } from "@/lib/downloadAsPdf";
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { useNavigate, useLocation } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { tiposFormulario } from "@/data/churches";
 import { useAddEnvio, useDocumentosAdmin, useIgrejas } from "@/lib/storage";
-import { Camera, Upload, FileText, CheckCircle2, Download, ChevronDown, Shield, Loader2, Check, HelpCircle, Share2, Copy, ClipboardList, FileEdit } from "lucide-react";
+import { Camera, Upload, FileText, CheckCircle2, Download, ChevronDown, Shield, Loader2, Check, HelpCircle, Share2, Copy, ClipboardList } from "lucide-react";
 import { ScanLine } from "lucide-react";
 import ProtocolStamp from "@/components/ProtocolStamp";
 import TutorialModal from "@/components/TutorialModal";
@@ -123,7 +123,6 @@ const meses = [
 
 const UserArea: React.FC = () => {
   const navigate = useNavigate();
-  const location = useLocation();
   const defaultDate = new Date();
   defaultDate.setMonth(defaultDate.getMonth() - 1);
   const defaultMonth = `${defaultDate.getFullYear()}-${String(defaultDate.getMonth() + 1).padStart(2, "0")}`;
@@ -152,35 +151,6 @@ const UserArea: React.FC = () => {
   const { data: documentosAdmin = [] } = useDocumentosAdmin();
   const { data: igrejas = [] } = useIgrejas();
   const addEnvio = useAddEnvio();
-
-  useEffect(() => {
-    const state = location.state as {
-      prefilledForm148?: {
-        file?: File;
-        igrejaId?: string;
-        mesReferencia?: string;
-        tipoFormulario?: string;
-        nomeResponsavel?: string;
-      };
-    } | null;
-
-    if (state?.prefilledForm148) {
-      const p = state.prefilledForm148;
-      setMainTab("documentos");
-      if (p.igrejaId) setIgrejaId(p.igrejaId);
-      if (p.mesReferencia) setMesReferencia(p.mesReferencia);
-      if (p.tipoFormulario) setTipoFormulario(p.tipoFormulario);
-      if (p.nomeResponsavel) setNomeResponsavel(p.nomeResponsavel);
-      if (p.file) {
-        setArquivo(p.file);
-        setScanPreviewUrl(null);
-        setScanComplete(true);
-      }
-      setError("");
-      setProtocolo(null);
-      navigate(location.pathname, { replace: true, state: null });
-    }
-  }, [location.state, location.pathname, navigate]);
 
   const formatarMes = (mes: string) => {
     const [ano, m] = mes.split("-");
@@ -395,23 +365,6 @@ const UserArea: React.FC = () => {
           <InventoryModule />
         ) : (
         <>
-        <div className="bg-card rounded-2xl card-shadow p-4 flex items-center justify-between gap-3 border border-primary/20">
-          <div className="min-w-0">
-            <h2 className="text-sm font-bold text-primary">Preenchimento Digital</h2>
-            <p className="text-xs text-muted-foreground">
-              Preencha e assine o Formulário 14.8 direto na tela.
-            </p>
-          </div>
-          <motion.button
-            type="button"
-            whileTap={{ scale: 0.96 }}
-            onClick={() => navigate("/preencher-14-8")}
-            className="shrink-0 touch-target bg-primary text-primary-foreground font-bold rounded-xl px-3.5 py-2.5 text-xs sm:text-sm flex items-center gap-1.5 shadow-sm hover:brightness-110 transition-all"
-          >
-            <FileEdit className="w-4 h-4" />
-            Preencher Formulário 14.8
-          </motion.button>
-        </div>
         <AnimatePresence mode="wait">
           {protocolo ? (
             <motion.div
