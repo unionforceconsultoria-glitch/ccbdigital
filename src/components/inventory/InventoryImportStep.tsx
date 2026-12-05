@@ -38,10 +38,11 @@ const InventoryImportStep: React.FC<InventoryImportStepProps> = ({ inventario, i
   const saveItems = useSaveExtractedItems();
 
   const handlePdfUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
+    const inputEl = e.currentTarget;
+    const file = inputEl.files?.[0];
     if (!file) return;
     if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
+      inputEl.value = "";
       setError("Selecione um arquivo em formato PDF.");
       return;
     }
@@ -53,10 +54,13 @@ const InventoryImportStep: React.FC<InventoryImportStepProps> = ({ inventario, i
       setStatusMsg("Lendo PDF...");
       setPdfNome(file.name);
 
-      // Lê os bytes uma única vez para evitar falhas de leitura concorrente no celular (Android/iOS)
-      const buffer = await file.arrayBuffer();
+      // Lê os bytes ANTES de limpar inputEl.value (no Android Chrome, limpar antes invalida o handle content://)
+      let buffer = await file.arrayBuffer();
       if (!buffer || buffer.byteLength === 0) {
-        throw new Error("O arquivo PDF selecionado está vazio.");
+        buffer = await new Response(file).arrayBuffer();
+      }
+      if (!buffer || buffer.byteLength === 0) {
+        throw new Error("Não foi possível ler os bytes do arquivo PDF selecionado. Tente salvá-lo em 'Downloads' e selecionar novamente.");
       }
 
       const pdfBlob = new Blob([buffer], { type: "application/pdf" });
@@ -95,6 +99,7 @@ const InventoryImportStep: React.FC<InventoryImportStepProps> = ({ inventario, i
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro ao processar o PDF.");
     } finally {
+      inputEl.value = "";
       setLoadingPdf(false);
       setStatusMsg("");
     }
