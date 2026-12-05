@@ -25,7 +25,7 @@ interface ColumnLayout {
   depEndX: number;
 }
 
-const CODE_PATTERN = /^(\d{1,3}[-/]\d{3,6})\s*\/\s*(\d{2,8})$/;
+const CODE_PATTERN = /^(\d{1,3}[-/]\d{3,6})\s*\/\s*(\d{1,8})$/;
 const CHURCH_CODE_IN_LOCALIDADE = /(\d{2}[-/]\d{3,6})/;
 const FOOTER_SKIP_RE = /\b(total|cnpj|página|pagina|relatório de bens|relatorio de bens|emissão|emissao|emitido em|siga\s*-)\b/i;
 
@@ -217,6 +217,59 @@ export function parseCcbReportPages(pagesTokens: PdfTextToken[][]): ExtractedInv
   return results;
 }
 
+/**
+ * Fallback local genérico para PDFs de inventário com layout diferente do padrão SIGA
+ * (ex.: planilhas exportadas ou tabelas sem todas as colunas padrão).
+ */
+export function parseGenericInventoryPages(pagesTokens: PdfTextToken[][]): ExtractedInventoryItem[] {
+  const results: ExtractedInventoryItem[] = [];
+  const lineCodeRe = /(\d{1,3}[-/]\d{3,6}\s*\/\s*\d{1,8})/;
+
+  for (const tokens of pagesTokens) {
+    if (!tokens || tokens.length === 0) continue;
+    const sorted = [...tokens].sort((a, b) => b.y - a.y || a.x - b.x);
+    const lines: PdfTextToken[][] = [];
+
+    for (const tok of sorted) {
+      const lastLine = lines[lines.length - 1];
+      if (lastLine && Math.abs(lastLine[0]!.y - tok.y) <= 3.5) {
+        lastLine.push(tok);
+      } else {
+        lines.push([tok]);
+      }
+    }
+
+    for (const line of lines) {
+      const ordered = [...line].sort((a, b) => a.x - b.x);
+      const fullLine = ordered.map((t) => t.str.trim()).join(" ").replace(/\s+/g, " ").trim();
+      if (!fullLine || FOOTER_SKIP_RE.test(fullLine)) continue;
+
+      const codeMatch = fullLine.match(lineCodeRe);
+      if (!codeMatch) continue;
+
+      const codigo = codeMatch[1]!.replace(/\s+/g, " ").trim();
+      const rest = fullLine.replace(codeMatch[0], "").replace(/\s+/g, " ").trim();
+      const descricao = rest
+        .replace(/\b(Ativo|Depreciado|Baixado)\b$/i, "")
+        .replace(/\b\d{2}\/\d{2}\/\d{4}\b/g, "")
+        .replace(/\s+/g, " ")
+        .trim();
+
+      if (!descricao) continue;
+
+      results.push({
+        codigo_patrimonial: codigo,
+        descricao,
+        categoria: classificarCategoriaPorDescricao(descricao),
+        localizacao: extrairObsLocalizacao(descricao, ""),
+        quantidade: 1,
+      });
+    }
+  }
+
+  return results;
+}
+
 function bytesToLatin1(bytes: Uint8Array): string {
   let out = "";
   const chunk = 0x8000;
@@ -268,6 +321,82 @@ function decodeHexWithMap(hex: string, map?: Map<number, string>): string {
   return out;
 }
 
+function extractStreamTokens(
+  streamStr: string,
+  pageHeight: number,
+  fontMaps: Record<string, Map<number, string>>,
+): PdfTextToken[] {
+  const isTopDown = /1\.?0*\s+0\.?0*\s+0\.?0*\s+-1\.?0*\s+[\d.-]+\s+[\d.-]+\s+cm/.test(streamStr);
+  const tokens: PdfTextToken[] = [];
+  let currentFont = "";
+
+  for (const bt of streamStr.matchAll(/BT([\s\S]*?)ET/g)) {
+    let x = 0;
+    let y = 0;
+    let tmFlipY = false;
+    const tokenRe =
+      /(\/[A-Za-z0-9_.-]+)\s+[-.\d]+\s+Tf|([-.\d]+)\s+([-.\d]+)\s+Td|1\s+0\s+0\s+(-?1)\s+([-.\d]+)\s+([-.\d]+)\s+Tm|<([0-9a-fA-F\s]+)>\s*Tj|\(([^)]*)\)\s*Tj|\[([^\]]+)\]\s*TJ/g;
+    let m: RegExpExecArray | null;
+    while ((m = tokenRe.exec(bt[1])) !== null) {
+      if (m[1]) {
+        currentFont = m[1];
+      } else if (m[2] !== undefined) {
+        x += parseFloat(m[2]);
+        y += parseFloat(m[3]);
+      } else if (m[4] !== undefined) {
+        tmFlipY = m[4] === "-1";
+        x = parseFloat(m[5]);
+        y = parseFloat(m[6]);
+      } else if (m[7] !== undefined) {
+        const txt = decodeHexWithMap(m[7].replace(/\s+/g, ""), fontMaps[currentFont]);
+        const finalY = isTopDown || tmFlipY ? pageHeight - y : y;
+        if (txt.trim()) tokens.push({ x, y: finalY, str: txt });
+      } else if (m[8] !== undefined) {
+        const finalY = isTopDown || tmFlipY ? pageHeight - y : y;
+        if (m[8].trim()) tokens.push({ x, y: finalY, str: m[8] });
+      } else if (m[9] !== undefined) {
+        let txt = "";
+        for (const sub of m[9].matchAll(/<([0-9a-fA-F\s]+)>|\(([^)]*)\)/g)) {
+          if (sub[1]) txt += decodeHexWithMap(sub[1].replace(/\s+/g, ""), fontMaps[currentFont]);
+          else if (sub[2]) txt += sub[2];
+        }
+        const finalY = isTopDown || tmFlipY ? pageHeight - y : y;
+        if (txt.trim()) tokens.push({ x, y: finalY, str: txt });
+      }
+    }
+  }
+
+  return tokens;
+}
+
+function collectFontMaps(
+  doc: PDFDocument,
+  resources: PDFDict | undefined,
+): Record<string, Map<number, string>> {
+  const fontMaps: Record<string, Map<number, string>> = {};
+  if (!resources) return fontMaps;
+
+  const fontsEntry = resources.get(PDFName.of("Font"));
+  const fontsDict = fontsEntry ? doc.context.lookup(fontsEntry) : undefined;
+  if (fontsDict instanceof PDFDict) {
+    for (const [k, v] of fontsDict.entries()) {
+      const fontObj = doc.context.lookup(v);
+      if (fontObj instanceof PDFDict) {
+        const toUniRef = fontObj.get(PDFName.of("ToUnicode"));
+        if (toUniRef) {
+          const stream = doc.context.lookup(toUniRef);
+          if (stream instanceof PDFRawStream) {
+            fontMaps[k.toString()] = parseToUnicodeCMap(
+              bytesToLatin1(decodePDFRawStream(stream).decode()),
+            );
+          }
+        }
+      }
+    }
+  }
+  return fontMaps;
+}
+
 async function extractPagesTokensWithPdfLib(buffer: ArrayBuffer): Promise<PdfTextToken[][]> {
   const doc = await PDFDocument.load(buffer, { ignoreEncryption: true });
   const pagesTokens: PdfTextToken[][] = [];
@@ -276,28 +405,7 @@ async function extractPagesTokensWithPdfLib(buffer: ArrayBuffer): Promise<PdfTex
     const page = doc.getPage(p);
     const { height: pageHeight } = page.getSize();
     const resources = page.node.Resources();
-    const fontMaps: Record<string, Map<number, string>> = {};
-
-    if (resources) {
-      const fontsEntry = resources.get(PDFName.of("Font"));
-      const fontsDict = fontsEntry ? doc.context.lookup(fontsEntry) : undefined;
-      if (fontsDict instanceof PDFDict) {
-        for (const [k, v] of fontsDict.entries()) {
-          const fontObj = doc.context.lookup(v);
-          if (fontObj instanceof PDFDict) {
-            const toUniRef = fontObj.get(PDFName.of("ToUnicode"));
-            if (toUniRef) {
-              const stream = doc.context.lookup(toUniRef);
-              if (stream instanceof PDFRawStream) {
-                fontMaps[k.toString()] = parseToUnicodeCMap(
-                  bytesToLatin1(decodePDFRawStream(stream).decode()),
-                );
-              }
-            }
-          }
-        }
-      }
-    }
+    const fontMaps = collectFontMaps(doc, resources);
 
     const contents = page.node.Contents();
     const refs = contents instanceof PDFArray ? contents.asArray() : contents ? [contents] : [];
@@ -309,37 +417,22 @@ async function extractPagesTokensWithPdfLib(buffer: ArrayBuffer): Promise<PdfTex
       }
     }
 
-    const isTopDown = /1\.?0*\s+0\.?0*\s+0\.?0*\s+-1\.?0*\s+[\d.-]+\s+[\d.-]+\s+cm/.test(streamStr);
-    const tokens: PdfTextToken[] = [];
-    let currentFont = "";
+    const tokens = extractStreamTokens(streamStr, pageHeight, fontMaps);
 
-    for (const bt of streamStr.matchAll(/BT([\s\S]*?)ET/g)) {
-      let x = 0;
-      let y = 0;
-      const tokenRe =
-        /(\/[A-Za-z0-9_.-]+)\s+[-.\d]+\s+Tf|([-.\d]+)\s+([-.\d]+)\s+Td|1\s+0\s+0\s+1\s+([-.\d]+)\s+([-.\d]+)\s+Tm|<([0-9a-fA-F\s]+)>\s*Tj|\(([^)]*)\)\s*Tj|\[([^\]]+)\]\s*TJ/g;
-      let m: RegExpExecArray | null;
-      while ((m = tokenRe.exec(bt[1])) !== null) {
-        if (m[1]) {
-          currentFont = m[1];
-        } else if (m[2] !== undefined) {
-          x += parseFloat(m[2]);
-          y += parseFloat(m[3]);
-        } else if (m[4] !== undefined) {
-          x = parseFloat(m[4]);
-          y = parseFloat(m[5]);
-        } else if (m[6] !== undefined) {
-          const txt = decodeHexWithMap(m[6].replace(/\s+/g, ""), fontMaps[currentFont]);
-          if (txt.trim()) tokens.push({ x, y: isTopDown ? pageHeight - y : y, str: txt });
-        } else if (m[7] !== undefined) {
-          if (m[7].trim()) tokens.push({ x, y: isTopDown ? pageHeight - y : y, str: m[7] });
-        } else if (m[8] !== undefined) {
-          let txt = "";
-          for (const sub of m[8].matchAll(/<([0-9a-fA-F\s]+)>|\(([^)]*)\)/g)) {
-            if (sub[1]) txt += decodeHexWithMap(sub[1].replace(/\s+/g, ""), fontMaps[currentFont]);
-            else if (sub[2]) txt += sub[2];
+    // Também verifica Form XObjects caso o gerador do PDF encapsule o texto em /XObject
+    if (resources) {
+      const xobjEntry = resources.get(PDFName.of("XObject"));
+      const xobjDict = xobjEntry ? doc.context.lookup(xobjEntry) : undefined;
+      if (xobjDict instanceof PDFDict) {
+        for (const [, v] of xobjDict.entries()) {
+          const xobj = doc.context.lookup(v);
+          if (xobj instanceof PDFRawStream && xobj.dict.get(PDFName.of("Subtype"))?.toString() === "/Form") {
+            const xResEntry = xobj.dict.get(PDFName.of("Resources"));
+            const xRes = xResEntry ? doc.context.lookup(xResEntry) : undefined;
+            const xFonts = xRes instanceof PDFDict ? { ...fontMaps, ...collectFontMaps(doc, xRes) } : fontMaps;
+            const xStr = bytesToLatin1(decodePDFRawStream(xobj).decode());
+            tokens.push(...extractStreamTokens(xStr, pageHeight, xFonts));
           }
-          if (txt.trim()) tokens.push({ x, y: isTopDown ? pageHeight - y : y, str: txt });
         }
       }
     }
@@ -356,13 +449,15 @@ async function extractPagesTokensWithPdfLib(buffer: ArrayBuffer): Promise<PdfTex
  * ou de outro layout, acionando o fallback por IA/OCR no servidor.
  */
 export async function extrairItensDoPdfLocal(
-  file: File,
+  fileOrBuffer: File | ArrayBuffer,
 ): Promise<{ itens: ExtractedInventoryItem[]; observacoes_documento: string | null }> {
-  const buffer = await file.arrayBuffer();
+  const buffer =
+    fileOrBuffer instanceof ArrayBuffer ? fileOrBuffer : await fileOrBuffer.arrayBuffer();
 
   try {
     const pagesTokens = await extractPagesTokensWithPdfLib(buffer);
-    const itens = parseCcbReportPages(pagesTokens);
+    const itensCcb = parseCcbReportPages(pagesTokens);
+    const itens = itensCcb.length > 0 ? itensCcb : parseGenericInventoryPages(pagesTokens);
     if (itens.length > 0) {
       return {
         itens,
@@ -405,7 +500,8 @@ export async function extrairItensDoPdfLocal(
       pagesTokens.push(tokens);
     }
 
-    const itens = parseCcbReportPages(pagesTokens);
+    const itensCcb = parseCcbReportPages(pagesTokens);
+    const itens = itensCcb.length > 0 ? itensCcb : parseGenericInventoryPages(pagesTokens);
     if (itens.length > 0) {
       return {
         itens,

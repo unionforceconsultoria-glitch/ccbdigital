@@ -66,24 +66,24 @@ Deno.serve(async (req) => {
     }
 
     const body = await req.json();
-    const fileUrl: string | undefined = body?.fileUrl;
-    const fileBase64: string | undefined = body?.fileBase64;
+    const fileUrl: string | undefined = typeof body?.fileUrl === "string" && body.fileUrl.trim() ? body.fileUrl.trim() : undefined;
+    const rawBase64: string | undefined = typeof body?.fileBase64 === "string" && body.fileBase64.trim() ? body.fileBase64.trim() : undefined;
     const filename: string = (body?.filename || "inventario.pdf").toString();
 
-    if (!fileUrl && !fileBase64) {
+    if (!fileUrl && !rawBase64) {
       return new Response(
         JSON.stringify({ error: "Envie um arquivo PDF válido para análise." }),
         { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } },
       );
     }
 
-    const filePart = fileBase64
+    const filePart = rawBase64
       ? {
           type: "input_file",
           filename,
-          file_data: fileBase64.startsWith("data:")
-            ? fileBase64
-            : `data:application/pdf;base64,${fileBase64}`,
+          file_data: rawBase64.startsWith("data:")
+            ? rawBase64
+            : `data:application/pdf;base64,${rawBase64}`,
         }
       : {
           type: "input_file",
@@ -100,38 +100,44 @@ Deno.serve(async (req) => {
       headers["X-Lovable-AIG-Run-ID"] = incomingRunId;
     }
 
-    const gatewayRes = await fetch(GATEWAY_URL, {
-      method: "POST",
-      headers,
-      signal: req.signal,
-      body: JSON.stringify({
-        model: MODEL,
-        stream: true,
-        store: false,
-        reasoning: { effort: "low", summary: "auto" },
-        instructions: SYSTEM_INSTRUCTIONS,
-        text: {
-          format: {
-            type: "json_schema",
-            name: "inventario_patrimonial_extracao",
-            strict: true,
-            schema: RESPONSE_SCHEMA,
+    const callGateway = (modelName: string) =>
+      fetch(GATEWAY_URL, {
+        method: "POST",
+        headers,
+        signal: req.signal,
+        body: JSON.stringify({
+          model: modelName,
+          stream: true,
+          store: false,
+          reasoning: { effort: "low", summary: "auto" },
+          instructions: SYSTEM_INSTRUCTIONS,
+          text: {
+            format: {
+              type: "json_schema",
+              name: "inventario_patrimonial_extracao",
+              strict: true,
+              schema: RESPONSE_SCHEMA,
+            },
           },
-        },
-        input: [
-          {
-            role: "user",
-            content: [
-              {
-                type: "input_text",
-                text: "Extraia todos os bens patrimoniais deste PDF de inventário seguindo o formato estruturado.",
-              },
-              filePart,
-            ],
-          },
-        ],
-      }),
-    });
+          input: [
+            {
+              role: "user",
+              content: [
+                {
+                  type: "input_text",
+                  text: "Extraia todos os bens patrimoniais deste PDF de inventário seguindo o formato estruturado.",
+                },
+                filePart,
+              ],
+            },
+          ],
+        }),
+      });
+
+    let gatewayRes = await callGateway(MODEL);
+    if (!gatewayRes.ok && MODEL !== "google/gemini-2.5-flash") {
+      gatewayRes = await callGateway("google/gemini-2.5-flash");
+    }
 
     const mintedRunId = gatewayRes.headers.get("X-Lovable-AIG-Run-ID")?.trim();
     const outHeaders: Record<string, string> = {

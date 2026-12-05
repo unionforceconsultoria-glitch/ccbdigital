@@ -16,17 +16,14 @@ interface InventoryImportStepProps {
   onDone: () => void;
 }
 
-function fileToBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const res = String(reader.result || "");
-      const idx = res.indexOf(",");
-      resolve(idx >= 0 ? res.slice(idx + 1) : res);
-    };
-    reader.onerror = () => reject(new Error("Falha ao ler arquivo."));
-    reader.readAsDataURL(file);
-  });
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  const chunkSize = 0x8000;
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
 }
 
 const InventoryImportStep: React.FC<InventoryImportStepProps> = ({ inventario, initialItems = [], onDone }) => {
@@ -56,9 +53,15 @@ const InventoryImportStep: React.FC<InventoryImportStepProps> = ({ inventario, i
       setStatusMsg("Lendo PDF...");
       setPdfNome(file.name);
 
-      // Inicia o upload em paralelo enquanto tenta a leitura local instantânea
-      const uploadPromise = uploadInventoryPdf(file, "originais", file.name);
-      const localResult = await extrairItensDoPdfLocal(file);
+      // Lê os bytes uma única vez para evitar falhas de leitura concorrente no celular (Android/iOS)
+      const buffer = await file.arrayBuffer();
+      if (!buffer || buffer.byteLength === 0) {
+        throw new Error("O arquivo PDF selecionado está vazio.");
+      }
+
+      const pdfBlob = new Blob([buffer], { type: "application/pdf" });
+      const uploadPromise = uploadInventoryPdf(pdfBlob, "originais", file.name);
+      const localResult = await extrairItensDoPdfLocal(buffer);
 
       if (localResult.itens.length > 0) {
         setItens(localResult.itens);
@@ -70,23 +73,23 @@ const InventoryImportStep: React.FC<InventoryImportStepProps> = ({ inventario, i
         const url = await uploadPromise;
         setPdfUrl(url);
 
-        const useBase64 = file.size <= 4 * 1024 * 1024;
-        const payload = useBase64
-          ? { fileBase64: await fileToBase64(file), filename: file.name }
-          : { fileUrl: url, filename: file.name };
+        const useBase64 = buffer.byteLength <= 4 * 1024 * 1024;
+        const payload = {
+          fileBase64: useBase64 ? arrayBufferToBase64(buffer) : undefined,
+          fileUrl: url,
+          filename: file.name,
+        };
 
         try {
           const result = await extrairItensDoPdf(payload);
           setItens(result.itens);
           setObsDoc(result.observacoes_documento);
           if (result.itens.length === 0) {
-            setError("Nenhum bem foi identificado automaticamente no PDF. Você pode adicionar os itens manualmente abaixo.");
+            setError("Nenhum bem foi identificado automaticamente no PDF. Adicione os itens abaixo ou confira o arquivo.");
           }
         } catch (ocrErr) {
-          const msg = ocrErr instanceof Error ? ocrErr.message : "Erro ao processar OCR.";
-          setError(
-            `${msg} Envie o PDF original gerado pelo sistema (SIGA) ou adicione os itens manualmente abaixo.`,
-          );
+          const msg = ocrErr instanceof Error ? ocrErr.message : "Não foi possível ler este PDF automaticamente.";
+          setError(`${msg} Você pode adicionar os itens manualmente abaixo ou tentar outro arquivo PDF.`);
         }
       }
     } catch (err) {
