@@ -6,6 +6,7 @@ import {
   normalizarChaveGrupo,
   obterDescricaoGrupo,
   formatarDependenciasGrupo,
+  filtrarBensMoveisInventario,
 } from "@/lib/inventoryUtils";
 import { uploadInventoryPdf, extrairItensDoPdf, useSaveExtractedItems } from "@/lib/inventoryStorage";
 import { extrairItensDoPdfLocal } from "@/lib/inventoryPdfParser";
@@ -74,10 +75,11 @@ const InventoryImportStep: React.FC<InventoryImportStepProps> = ({ inventario, i
 
         try {
           const result = await extrairItensDoPdf(payload);
-          setItens(result.itens);
+          const moveis = filtrarBensMoveisInventario(result.itens);
+          setItens(moveis);
           setObsDoc(result.observacoes_documento);
-          if (result.itens.length === 0) {
-            setError("Nenhum bem foi identificado automaticamente no PDF. Confira o arquivo e tente importar novamente.");
+          if (moveis.length === 0) {
+            setError("Nenhum bem móvel foi identificado automaticamente no PDF. Confira o arquivo e tente importar novamente.");
           }
         } catch (ocrErr) {
           const msg = ocrErr instanceof Error ? ocrErr.message : "Não foi possível ler este PDF automaticamente.";

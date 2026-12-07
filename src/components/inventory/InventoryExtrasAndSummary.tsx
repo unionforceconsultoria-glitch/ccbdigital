@@ -17,6 +17,7 @@ import {
   type InventarioRecord,
   agruparItensParaConferencia,
   classificarResultados,
+  filtrarBensMoveisInventario,
   marcarPendentesComoNaoEncontrados,
   ETIQUETA_LABELS,
 } from "@/lib/inventoryUtils";
@@ -58,13 +59,14 @@ const InventoryExtrasAndSummary: React.FC<InventoryExtrasAndSummaryProps> = ({
   const concluir = useConcluirInventario();
   const updateGrupo = useUpdateGrupoQuantidade();
 
+  const itensMoveis = useMemo(() => filtrarBensMoveisInventario(itens), [itens]);
   const pendentes = useMemo(
-    () => itens.filter((i) => i.status_conferencia === "pendente"),
-    [itens],
+    () => itensMoveis.filter((i) => i.status_conferencia === "pendente"),
+    [itensMoveis],
   );
   const itensConsolidados = useMemo(
-    () => marcarPendentesComoNaoEncontrados(itens),
-    [itens],
+    () => marcarPendentesComoNaoEncontrados(itensMoveis),
+    [itensMoveis],
   );
   const cl = useMemo(
     () => classificarResultados(itensConsolidados, bensExtras),

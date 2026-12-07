@@ -122,6 +122,24 @@ function stripAccentsLower(s: string): string {
     .toLowerCase();
 }
 
+const BENS_DESCONSIDERADOS_RE = /\b(reformas?|construc(?:ao|oes)|benfeitorias?|terrenos?)\b/;
+
+/**
+ * Identifica itens de bens imóveis/obras que não pertencem ao inventário de bens móveis:
+ * Reforma, Construção, Benfeitorias e Terreno.
+ */
+export function ehBemImovelDesconsiderado(descricao: string): boolean {
+  if (!descricao) return false;
+  return BENS_DESCONSIDERADOS_RE.test(stripAccentsLower(descricao));
+}
+
+/**
+ * Remove Reforma, Construção, Benfeitorias e Terreno da lista de bens móveis do inventário.
+ */
+export function filtrarBensMoveisInventario<T extends { descricao: string }>(itens: T[]): T[] {
+  return itens.filter((item) => !ehBemImovelDesconsiderado(item.descricao));
+}
+
 /**
  * Extrai a dependência efetiva do item, priorizando observações de ambiente (ex.: "OBS: SALINHA DE ORAÇÃO")
  * quando presentes na descrição e usando a coluna localização/dependência como padrão.
@@ -191,7 +209,7 @@ export function normalizarChaveGrupo(
  */
 export function agruparItensParaConferencia(itens: InventarioItem[]): GrupoInventario[] {
   const map = new Map<string, InventarioItem[]>();
-  for (const item of itens) {
+  for (const item of filtrarBensMoveisInventario(itens)) {
     const dep = extrairDependenciaItem(item.descricao, item.localizacao);
     const key = normalizarChaveGrupo(item.descricao, item.categoria, dep);
     const list = map.get(key) || [];
@@ -253,15 +271,16 @@ export function classificarResultados(
   itens: InventarioItem[],
   bensExtras: BemExtra[],
 ): ClassificacaoResultados {
-  const encontrados = itens.filter(
+  const moveis = filtrarBensMoveisInventario(itens);
+  const encontrados = moveis.filter(
     (i) =>
       i.status_conferencia === "encontrado" ||
       (i.status_conferencia === "divergencia" && (i.quantidade_encontrada ?? 0) > 0),
   );
 
-  const naoEncontrados = itens.filter((i) => i.status_conferencia === "nao_encontrado");
+  const naoEncontrados = moveis.filter((i) => i.status_conferencia === "nao_encontrado");
 
-  const grupos = agruparItensParaConferencia(itens);
+  const grupos = agruparItensParaConferencia(moveis);
   const divergencias = grupos.filter(
     (g) => g.conferidos_count > 0 && g.diferenca !== 0,
   );
@@ -286,14 +305,15 @@ export function calcularResumoInventario(
   itens: InventarioItem[],
   bensExtras: BemExtra[],
 ): ResumoInventario {
-  const c = classificarResultados(itens, bensExtras);
-  const conferidos = itens.filter((i) => i.status_conferencia !== "pendente").length;
+  const moveis = filtrarBensMoveisInventario(itens);
+  const c = classificarResultados(moveis, bensExtras);
+  const conferidos = moveis.filter((i) => i.status_conferencia !== "pendente").length;
   const totalExtras = bensExtras.reduce((sum, b) => sum + (b.quantidade || 1), 0);
 
   return {
-    total_itens: itens.length,
+    total_itens: moveis.length,
     conferidos,
-    pendentes: itens.length - conferidos,
+    pendentes: moveis.length - conferidos,
     encontrados: c.encontrados.length,
     nao_encontrados: c.naoEncontrados.length,
     divergencias: c.divergencias.length,

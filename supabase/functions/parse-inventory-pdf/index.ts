@@ -17,7 +17,7 @@ Formato mais comum — "Relatório de Bens Imobilizado" do sistema oficial da CC
 - NÃO confunda o "codigo_patrimonial" com o número prefixo do produto dentro da coluna "Nome" (ex.: "56 - ", "4 - ", "1 - ", "11.006 - "), nem com "Localidade" ("BR 22-4471"), "Conta" ("1101") ou "Nº Documento".
 - Coluna "Nome": use como "descricao" completa do bem.
 - Coluna "Dependência" (ex.: "SALAO DE CULTO", "SALA DE REUNIÃO", "DORMITÓRIO"): use como "localizacao". Se a descrição tiver "OBS: <ambiente>" (ex.: "OBS: SALINHA DE ORAÇÃO"), use esse ambiente como "localizacao" pois indica onde o bem está; caso contrário use a coluna "Dependência" ou null.
-- Extraia TODAS as linhas de bens de TODAS as páginas (inclusive status "Ativo" e "Depreciado"). Ignore apenas cabeçalhos de filtro (Data Posição, Subgrupo, Fornecedor, etc.), rodapés de endereço/CNPJ e a linha final de "Total".
+- Extraia TODAS as linhas de bens móveis de TODAS as páginas (inclusive status "Ativo" e "Depreciado"). Ignore cabeçalhos de filtro (Data Posição, Subgrupo, Fornecedor, etc.), rodapés de endereço/CNPJ, a linha final de "Total" e DESCONSIDERE itens de imóveis/obras: Reforma, Construção, Benfeitorias e Terreno.
 
 Regras obrigatórias:
 1. Extraia cada registro patrimonial encontrado no documento preservando o código patrimonial individual da coluna à esquerda quando existir (ex.: "22-4471 / 000001", placa, tombamento, etiqueta).
@@ -231,6 +231,16 @@ Deno.serve(async (req) => {
     }
 
     const parsed = JSON.parse(outputText);
+    const desconsideradosRe = /\b(reformas?|construc(?:ao|oes)|benfeitorias?|terrenos?)\b/;
+    if (Array.isArray(parsed?.itens)) {
+      parsed.itens = parsed.itens.filter((it: { descricao?: string }) => {
+        const norm = String(it?.descricao || "")
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .toLowerCase();
+        return !desconsideradosRe.test(norm);
+      });
+    }
     return new Response(JSON.stringify(parsed), {
       status: 200,
       headers: outHeaders,

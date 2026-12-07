@@ -7,6 +7,8 @@ import {
   encontrarItemPorCodigo,
   parseCodigoPatrimonial,
   marcarPendentesComoNaoEncontrados,
+  ehBemImovelDesconsiderado,
+  filtrarBensMoveisInventario,
   type InventarioItem,
   type BemExtra,
 } from "@/lib/inventoryUtils";
@@ -281,6 +283,27 @@ describe("Inventário Patrimonial — regras de agrupamento e classificação", 
     const cl = classificarResultados(consolidados, []);
     expect(cl.naoEncontrados.map((i) => i.id)).toEqual(["p-1"]);
     expect(cl.encontrados.map((i) => i.id)).toEqual(["e-1"]);
+  });
+
+  it("desconsidera Reforma, Construção, Benfeitorias e Terreno do inventário de bens móveis", () => {
+    const itens = [
+      makeItem({ id: "1", codigo_patrimonial: "22-2925 / 000142", descricao: "50 - TERRENO TERRENO SANTA ANA" }),
+      makeItem({ id: "2", codigo_patrimonial: "22-2925 / 000143", descricao: "60 - CONSTRUÇÃO CONSTRUCAO ESTANCIA SANTA ANA" }),
+      makeItem({ id: "3", codigo_patrimonial: "22-2925 / 000144", descricao: "70 - REFORMA REFORMA ESTANCIA SANTA ANA" }),
+      makeItem({ id: "4", codigo_patrimonial: "22-2925 / 002460", descricao: "70 - REFORMA ENCERRAMENTO REFORMA" }),
+      makeItem({ id: "5", codigo_patrimonial: "22-2925 / 002490", descricao: "71 - BENFEITORIAS NO IMÓVEL" }),
+      makeItem({ id: "6", codigo_patrimonial: "22-2925 / 002486", descricao: "18.002 - MICROFONE S/FIO" }),
+    ];
+
+    expect(ehBemImovelDesconsiderado("70 - REFORMA ENCERRAMENTO REFORMA")).toBe(true);
+    expect(ehBemImovelDesconsiderado("60 - CONSTRUÇÃO")).toBe(true);
+    expect(ehBemImovelDesconsiderado("BENFEITORIAS")).toBe(true);
+    expect(ehBemImovelDesconsiderado("50 - TERRENO")).toBe(true);
+    expect(ehBemImovelDesconsiderado("18.002 - MICROFONE S/FIO")).toBe(false);
+
+    const moveis = filtrarBensMoveisInventario(itens);
+    expect(moveis.map((i) => i.id)).toEqual(["6"]);
+    expect(agruparItensParaConferencia(itens)).toHaveLength(1);
   });
 
   it("executa os sons de confirmação e conclusão sem erro mesmo em ambiente sem Web Audio", () => {

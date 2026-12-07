@@ -13,6 +13,7 @@ import {
   type TipoProcedimento,
   normalizarChaveGrupo,
   calcularResumoInventario,
+  filtrarBensMoveisInventario,
 } from "@/lib/inventoryUtils";
 import {
   callSecureApi,
@@ -161,8 +162,9 @@ export const useSaveExtractedItems = () => {
       pdfNome: string | null;
       itens: ExtractedInventoryItem[];
     }) => {
+      const itensFiltrados = filtrarBensMoveisInventario(input.itens);
       const seenCodes = new Set<string>();
-      const rows = input.itens.map((item) => {
+      const rows = itensFiltrados.map((item) => {
         let code = item.codigo_patrimonial?.trim() || null;
         if (code) {
           const norm = code.toLowerCase();

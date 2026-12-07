@@ -25,6 +25,7 @@ import {
   agruparItensParaConferencia,
   encontrarItemPorCodigo,
   somenteAlfanumerico,
+  filtrarBensMoveisInventario,
 } from "@/lib/inventoryUtils";
 import { useUpdateGrupoQuantidade, useUpdateInventarioItem } from "@/lib/inventoryStorage";
 import { playConfirmSound } from "@/lib/inventorySounds";
@@ -67,9 +68,10 @@ const InventoryCheckStep: React.FC<InventoryCheckStepProps> = ({
   const updateItem = useUpdateInventarioItem();
   const updateGrupo = useUpdateGrupoQuantidade();
 
-  const grupos = useMemo(() => agruparItensParaConferencia(itens), [itens]);
-  const conferidos = itens.filter((i) => i.status_conferencia !== "pendente").length;
-  const progresso = itens.length > 0 ? Math.round((conferidos / itens.length) * 100) : 0;
+  const itensMoveis = useMemo(() => filtrarBensMoveisInventario(itens), [itens]);
+  const grupos = useMemo(() => agruparItensParaConferencia(itensMoveis), [itensMoveis]);
+  const conferidos = itensMoveis.filter((i) => i.status_conferencia !== "pendente").length;
+  const progresso = itensMoveis.length > 0 ? Math.round((conferidos / itensMoveis.length) * 100) : 0;
 
   const dependencias = useMemo(() => {
     const deps = new Set<string>();
@@ -110,7 +112,7 @@ const InventoryCheckStep: React.FC<InventoryCheckStepProps> = ({
     const codigoCompleto = rawCode.trim();
     if (!codigoCompleto) return;
 
-    const match = encontrarItemPorCodigo(itens, codigoCompleto);
+    const match = encontrarItemPorCodigo(itensMoveis, codigoCompleto);
     if (!match) {
       setScanCodeInput(codigoCompleto);
       setScanFeedback({ type: "not_found", code: codigoCompleto });
@@ -203,7 +205,7 @@ const InventoryCheckStep: React.FC<InventoryCheckStepProps> = ({
         <div className="flex items-center justify-between text-xs">
           <span className="font-bold text-primary">Conferência do Inventário</span>
           <span className="text-muted-foreground font-semibold tabular-nums">
-            {conferidos} / {itens.length} ({progresso}%)
+            {conferidos} / {itensMoveis.length} ({progresso}%)
           </span>
         </div>
         <div className="w-full h-2.5 bg-secondary rounded-full overflow-hidden">

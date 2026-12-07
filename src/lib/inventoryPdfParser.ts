@@ -1,4 +1,4 @@
-import type { ExtractedInventoryItem } from "@/lib/inventoryUtils";
+import { ehBemImovelDesconsiderado, type ExtractedInventoryItem } from "@/lib/inventoryUtils";
 import {
   PDFArray,
   PDFDict,
@@ -188,7 +188,7 @@ export function parseCcbReportPages(pagesTokens: PdfTextToken[][]): ExtractedInv
             !FOOTER_SKIP_RE.test(t.str),
         ),
       );
-      if (!nomeRaw || FOOTER_SKIP_RE.test(nomeRaw)) continue;
+      if (!nomeRaw || FOOTER_SKIP_RE.test(nomeRaw) || ehBemImovelDesconsiderado(nomeRaw)) continue;
 
       const localidadeText = joinTokensInOrder(
         bandTokens.filter((t) => t.x >= layout!.localidadeStartX && t.x < layout!.localidadeEndX),
@@ -255,7 +255,7 @@ export function parseGenericInventoryPages(pagesTokens: PdfTextToken[][]): Extra
         .replace(/\s+/g, " ")
         .trim();
 
-      if (!descricao) continue;
+      if (!descricao || ehBemImovelDesconsiderado(descricao)) continue;
 
       results.push({
         codigo_patrimonial: codigo,
