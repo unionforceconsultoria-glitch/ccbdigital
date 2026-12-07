@@ -308,7 +308,7 @@ const UserArea: React.FC = () => {
           <h1 className="text-primary-foreground font-bold text-lg tracking-tight">
             Patrimônio CCB Digital
           </h1>
-          <p className="text-primary-foreground/70 text-sm">Envio de Documentos · v2.1</p>
+          <p className="text-primary-foreground/70 text-sm">Envio de Documentos · v3.5</p>
         </div>
         <div className="flex items-center gap-1">
         <motion.button

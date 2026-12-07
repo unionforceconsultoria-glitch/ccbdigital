@@ -77,7 +77,7 @@ const AdminArea: React.FC = () => {
               Painel Administrativo
             </h1>
             <p className="text-primary-foreground/70 text-sm truncate">
-              Patrimônio CCB Digital · v2.1
+              Patrimônio CCB Digital · v3.5
             </p>
           </div>
         </div>

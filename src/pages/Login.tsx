@@ -53,7 +53,7 @@ const Login: React.FC = () => {
             Acesso Administrativo
           </h1>
           <p className="text-muted-foreground mt-2 text-base">
-            Patrimônio CCB Digital · v2.1
+            Patrimônio CCB Digital · v3.5
           </p>
         </div>
 
