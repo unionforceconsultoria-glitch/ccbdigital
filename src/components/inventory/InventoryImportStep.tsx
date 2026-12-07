@@ -9,21 +9,12 @@ import {
 } from "@/lib/inventoryUtils";
 import { uploadInventoryPdf, extrairItensDoPdf, useSaveExtractedItems } from "@/lib/inventoryStorage";
 import { extrairItensDoPdfLocal } from "@/lib/inventoryPdfParser";
+import { criarPayloadOcrPdf } from "@/lib/inventoryOcr";
 
 interface InventoryImportStepProps {
   inventario: InventarioRecord;
   initialItems?: ExtractedInventoryItem[];
   onDone: () => void;
-}
-
-function arrayBufferToBase64(buffer: ArrayBuffer): string {
-  const bytes = new Uint8Array(buffer);
-  const chunkSize = 0x8000;
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += chunkSize) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
-  }
-  return btoa(binary);
 }
 
 const InventoryImportStep: React.FC<InventoryImportStepProps> = ({ inventario, initialItems = [], onDone }) => {
@@ -77,12 +68,9 @@ const InventoryImportStep: React.FC<InventoryImportStepProps> = ({ inventario, i
         const url = await uploadPromise;
         setPdfUrl(url);
 
-        const useBase64 = buffer.byteLength <= 4 * 1024 * 1024;
-        const payload = {
-          fileBase64: useBase64 ? arrayBufferToBase64(buffer) : undefined,
-          fileUrl: url,
-          filename: file.name,
-        };
+        // O pdf.js pode desconectar o buffer original; o Blob mantém uma cópia
+        // íntegra para a leitura alternativa por OCR em Android e iPhone.
+        const payload = await criarPayloadOcrPdf(pdfBlob, file.name, url);
 
         try {
           const result = await extrairItensDoPdf(payload);

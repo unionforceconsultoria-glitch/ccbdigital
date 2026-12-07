@@ -203,8 +203,10 @@ export const useSaveExtractedItems = () => {
         rows,
       }, input.inventarioId);
     },
-    onSuccess: (_d, vars) => {
-      qc.invalidateQueries({ queryKey: ["inventario_detalhe", vars.inventarioId] });
+    onSuccess: async (_d, vars) => {
+      // Aguarda os bens salvos antes de abrir a conferência, evitando a lista vazia
+      // temporária observada em conexões móveis mais lentas.
+      await qc.invalidateQueries({ queryKey: ["inventario_detalhe", vars.inventarioId] });
       qc.invalidateQueries({ queryKey: ["inventarios"] });
       qc.invalidateQueries({ queryKey: ["inventario_itens_all"] });
     },
