@@ -230,6 +230,21 @@ export function agruparItensParaConferencia(itens: InventarioItem[]): GrupoInven
 }
 
 /**
+ * Considera todo bem não selecionado ("pendente") como "nao_encontrado" na finalização.
+ */
+export function marcarPendentesComoNaoEncontrados(itens: InventarioItem[]): InventarioItem[] {
+  return itens.map((item) =>
+    item.status_conferencia === "pendente"
+      ? {
+          ...item,
+          status_conferencia: "nao_encontrado",
+          quantidade_encontrada: 0,
+        }
+      : item,
+  );
+}
+
+/**
  * Classifica os resultados nas 6 categorias obrigatórias.
  * REGRA CRÍTICA: Bem encontrado fisicamente sem etiqueta é ENCONTRADO + pendência de etiqueta,
  * NUNCA classificado como não encontrado.

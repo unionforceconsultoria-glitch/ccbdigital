@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   Plus,
   Trash2,
@@ -8,15 +8,24 @@ import {
   Loader2,
   ArrowLeft,
   AlertCircle,
+  AlertTriangle,
+  MapPin,
 } from "lucide-react";
 import {
   type BemExtra,
   type InventarioItem,
   type InventarioRecord,
+  agruparItensParaConferencia,
   classificarResultados,
+  marcarPendentesComoNaoEncontrados,
   ETIQUETA_LABELS,
 } from "@/lib/inventoryUtils";
-import { useAddBemExtra, useRemoveBemExtra, useConcluirInventario } from "@/lib/inventoryStorage";
+import {
+  useAddBemExtra,
+  useRemoveBemExtra,
+  useConcluirInventario,
+  useUpdateGrupoQuantidade,
+} from "@/lib/inventoryStorage";
 import { gerarRelatorioIndividualPdf } from "@/lib/inventoryPdf";
 import { playCompletionSound, playConfirmSound } from "@/lib/inventorySounds";
 
@@ -40,14 +49,31 @@ const InventoryExtrasAndSummary: React.FC<InventoryExtrasAndSummaryProps> = ({
   const [localizacao, setLocalizacao] = useState("");
   const [observacoes, setObservacoes] = useState("");
   const [arquivarDocs, setArquivarDocs] = useState(true);
+  const [confirmingNotFound, setConfirmingNotFound] = useState(false);
   const [msg, setMsg] = useState("");
   const [errMsg, setErrMsg] = useState("");
 
   const addExtra = useAddBemExtra();
   const removeExtra = useRemoveBemExtra();
   const concluir = useConcluirInventario();
+  const updateGrupo = useUpdateGrupoQuantidade();
 
-  const cl = classificarResultados(itens, bensExtras);
+  const pendentes = useMemo(
+    () => itens.filter((i) => i.status_conferencia === "pendente"),
+    [itens],
+  );
+  const itensConsolidados = useMemo(
+    () => marcarPendentesComoNaoEncontrados(itens),
+    [itens],
+  );
+  const cl = useMemo(
+    () => classificarResultados(itensConsolidados, bensExtras),
+    [itensConsolidados, bensExtras],
+  );
+  const gruposNaoEncontrados = useMemo(
+    () => agruparItensParaConferencia(cl.naoEncontrados),
+    [cl.naoEncontrados],
+  );
 
   const handleAddExtra = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -77,16 +103,29 @@ const InventoryExtrasAndSummary: React.FC<InventoryExtrasAndSummaryProps> = ({
     }
   };
 
-  const handleFinalizar = async () => {
+  const executarFinalizacao = async () => {
     setErrMsg("");
     setMsg("");
     try {
-      const { blob, download } = gerarRelatorioIndividualPdf(inventario, itens, bensExtras);
+      if (pendentes.length > 0) {
+        await updateGrupo.mutateAsync({
+          inventarioId: inventario.id,
+          itens: pendentes,
+          quantidadeEncontradaTotal: 0,
+        });
+      }
+
+      const { blob, download } = gerarRelatorioIndividualPdf(
+        inventario,
+        itensConsolidados,
+        bensExtras,
+      );
       const res = await concluir.mutateAsync({
         inventario,
         relatorioBlob: blob,
         arquivarEmDocumentos: arquivarDocs,
       });
+      setConfirmingNotFound(false);
       playCompletionSound();
       download();
       setMsg(
@@ -99,10 +138,116 @@ const InventoryExtrasAndSummary: React.FC<InventoryExtrasAndSummaryProps> = ({
     }
   };
 
+  const handleFinalizarClick = async () => {
+    setErrMsg("");
+    setMsg("");
+    if (cl.naoEncontrados.length > 0 && !confirmingNotFound) {
+      setConfirmingNotFound(true);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+    await executarFinalizacao();
+  };
+
   const handleDownloadPdf = () => {
-    const { download } = gerarRelatorioIndividualPdf(inventario, itens, bensExtras);
+    const { download } = gerarRelatorioIndividualPdf(inventario, itensConsolidados, bensExtras);
     download();
   };
+
+  const isFinalizing = concluir.isPending || updateGrupo.isPending;
+
+  if (confirmingNotFound) {
+    return (
+      <div className="space-y-4">
+        <div className="bg-card rounded-2xl card-shadow p-5 space-y-4 border border-destructive/30">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-destructive/15 text-destructive flex items-center justify-center shrink-0">
+              <AlertTriangle className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <h3 className="text-base font-bold text-destructive">
+                Bens Não Encontrados ({cl.naoEncontrados.length})
+              </h3>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Os bens abaixo não foram selecionados na conferência e serão considerados como{" "}
+                <strong>Não encontrados</strong> ao finalizar o inventário. Confira antes de confirmar:
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-2 max-h-[380px] overflow-y-auto pr-1">
+            {gruposNaoEncontrados.map((g) => (
+              <div
+                key={g.grupo_chave}
+                className="rounded-xl bg-secondary/70 border border-border p-3 space-y-1.5 text-xs"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <p className="font-bold text-foreground leading-snug">{g.descricao}</p>
+                  {g.quantidade_esperada > 1 && (
+                    <span className="shrink-0 px-2 py-0.5 rounded-md bg-destructive/15 text-destructive font-bold tabular-nums">
+                      Qtd: {g.quantidade_esperada}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-card text-foreground font-semibold">
+                    <MapPin className="w-3 h-3 text-primary shrink-0" />
+                    {g.dependencias || "Sem dependência"}
+                  </span>
+                </div>
+
+                <p className="text-[11px] text-muted-foreground font-mono break-words">
+                  {g.itens.map((i) => i.codigo_patrimonial || "Sem código").join(" · ")}
+                </p>
+              </div>
+            ))}
+          </div>
+
+          {errMsg && (
+            <div className="flex items-start gap-2 text-xs text-destructive bg-destructive/10 px-3 py-2 rounded-xl">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{errMsg}</span>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+            <button
+              type="button"
+              disabled={isFinalizing}
+              onClick={() => {
+                setConfirmingNotFound(false);
+                onBackToCheck();
+              }}
+              className="touch-target bg-secondary text-foreground border border-border font-bold rounded-xl text-sm flex items-center justify-center gap-2 hover:bg-muted disabled:opacity-60"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              CORRIGIR
+            </button>
+
+            <button
+              type="button"
+              disabled={isFinalizing}
+              onClick={executarFinalizacao}
+              className="touch-target bg-destructive text-destructive-foreground font-bold rounded-xl text-sm flex items-center justify-center gap-2 hover:brightness-110 disabled:opacity-60"
+            >
+              {isFinalizing ? (
+                <>
+                  <Loader2 className="w-5 h-5 animate-spin" />
+                  FINALIZANDO...
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 className="w-5 h-5" />
+                  CONFIRMAR
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">
@@ -297,11 +442,11 @@ const InventoryExtrasAndSummary: React.FC<InventoryExtrasAndSummaryProps> = ({
 
         <button
           type="button"
-          disabled={concluir.isPending}
-          onClick={handleFinalizar}
+          disabled={isFinalizing}
+          onClick={handleFinalizarClick}
           className="w-full touch-target bg-primary text-primary-foreground font-bold rounded-xl text-sm flex items-center justify-center gap-2 hover:brightness-110 transition-all disabled:opacity-60"
         >
-          {concluir.isPending ? (
+          {isFinalizing ? (
             <>
               <Loader2 className="w-5 h-5 animate-spin" />
               FINALIZANDO E GERANDO PDF...

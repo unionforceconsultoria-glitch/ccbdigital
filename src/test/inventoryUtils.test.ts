@@ -6,6 +6,7 @@ import {
   normalizarChaveGrupo,
   encontrarItemPorCodigo,
   parseCodigoPatrimonial,
+  marcarPendentesComoNaoEncontrados,
   type InventarioItem,
   type BemExtra,
 } from "@/lib/inventoryUtils";
@@ -260,6 +261,26 @@ describe("Inventário Patrimonial — regras de agrupamento e classificação", 
       localizacao: "SALINHA DE ORAÇÃO",
       quantidade: 1,
     });
+  });
+
+  it("considera itens pendentes (não selecionados) como não encontrados na finalização", () => {
+    const pendente = makeItem({ id: "p-1", codigo_patrimonial: "22-2925 / 000010", descricao: "EXTINTOR" });
+    const encontrado = makeItem({
+      id: "e-1",
+      codigo_patrimonial: "22-2925 / 000011",
+      descricao: "VENTILADOR",
+      status_conferencia: "encontrado",
+      quantidade_encontrada: 1,
+    });
+
+    const consolidados = marcarPendentesComoNaoEncontrados([pendente, encontrado]);
+    expect(consolidados[0]!.status_conferencia).toBe("nao_encontrado");
+    expect(consolidados[0]!.quantidade_encontrada).toBe(0);
+    expect(consolidados[1]!.status_conferencia).toBe("encontrado");
+
+    const cl = classificarResultados(consolidados, []);
+    expect(cl.naoEncontrados.map((i) => i.id)).toEqual(["p-1"]);
+    expect(cl.encontrados.map((i) => i.id)).toEqual(["e-1"]);
   });
 
   it("executa os sons de confirmação e conclusão sem erro mesmo em ambiente sem Web Audio", () => {
