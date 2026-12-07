@@ -30,11 +30,11 @@ function codigoFoiLido(code: string): boolean {
 function buildScannerConfig(withConstraints: boolean) {
   const base = {
     fps: 12,
-    // Usa quase toda a largura disponível: códigos de barras longos precisam
-    // aparecer por inteiro, sem ficar cortados pela antiga janela fixa de 250 px.
+    // Faixa retangular estreita: captura apenas o código apontado no centro
+    // e evita ler etiquetas vizinhas próximas (acima ou abaixo).
     qrbox: (viewfinderWidth: number, viewfinderHeight: number) => ({
-      width: Math.max(200, Math.floor(viewfinderWidth * 0.92)),
-      height: Math.min(viewfinderHeight, Math.max(140, Math.floor(viewfinderHeight * 0.55))),
+      width: Math.min(viewfinderWidth - 20, Math.max(200, Math.floor(viewfinderWidth * 0.86))),
+      height: Math.min(86, Math.max(58, Math.floor(viewfinderHeight * 0.22))),
     }),
     disableFlip: true,
   };
@@ -291,8 +291,13 @@ const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({ onScan, onClo
             </div>
           )}
 
-          <div className="relative w-full rounded-xl overflow-hidden bg-foreground/10 min-h-[260px]">
+          <div className="relative w-full rounded-xl overflow-hidden bg-foreground/10 min-h-[200px]">
             <div id={containerId.current} className="w-full" />
+            {!startingCamera && !error && (
+              <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                <div className="w-[82%] h-0.5 bg-red-500/80 shadow-[0_0_6px_rgba(239,68,68,0.85)]" />
+              </div>
+            )}
             {startingCamera && !error && (
               <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-background/70 text-foreground text-xs font-semibold">
                 <Loader2 className="w-6 h-6 animate-spin text-primary" />
@@ -301,7 +306,7 @@ const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({ onScan, onClo
             )}
           </div>
           <p className="text-xs text-muted-foreground text-center">
-            Centralize a etiqueta inteira, inclusive o código da igreja, a barra e o número do item. Mantenha o celular firme e afaste até o código caber por completo.
+            Enquadre apenas 1 código de barras dentro do retângulo central. Outras etiquetas próximas ficam fora da área de leitura para evitar erros.
           </p>
 
           <input
