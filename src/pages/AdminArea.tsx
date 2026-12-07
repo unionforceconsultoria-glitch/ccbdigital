@@ -1,8 +1,21 @@
 import React, { useState } from "react";
-import { motion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import { useAuth } from "@/context/AuthContext";
 import { useNavigate } from "react-router-dom";
-import { LogOut, LayoutDashboard, Printer, BarChart3, FolderUp, FolderOpen, Church, MessageCircle, ClipboardList } from "lucide-react";
+import {
+  LogOut,
+  LayoutDashboard,
+  Printer,
+  BarChart3,
+  FolderUp,
+  FolderOpen,
+  Church,
+  MessageCircle,
+  ClipboardList,
+  Menu,
+  X,
+  ChevronDown,
+} from "lucide-react";
 import AdminDashboard from "@/components/admin/AdminDashboard";
 import AdminPrinting from "@/components/admin/AdminPrinting";
 import AdminDistribution from "@/components/admin/AdminDistribution";
@@ -29,6 +42,15 @@ const AdminArea: React.FC = () => {
   const { logout } = useAuth();
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState<TabId>("dashboard");
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  const currentTab = tabs.find((t) => t.id === activeTab) ?? tabs[0];
+  const CurrentIcon = currentTab.icon;
+
+  const handleSelectTab = (tabId: TabId) => {
+    setActiveTab(tabId);
+    setMenuOpen(false);
+  };
 
   const handleLogout = async () => {
     await logout();
@@ -38,24 +60,101 @@ const AdminArea: React.FC = () => {
   return (
     <div className="min-h-screen bg-secondary">
       {/* Header */}
-      <div className="bg-primary px-4 py-4 flex items-center justify-between">
-        <div>
-          <h1 className="text-primary-foreground font-bold text-lg tracking-tight">
-            Painel Administrativo
-          </h1>
-          <p className="text-primary-foreground/70 text-sm">Patrimônio CCB Digital · v2.1</p>
+      <div className="bg-primary px-4 py-4 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <motion.button
+            type="button"
+            whileTap={{ scale: 0.94 }}
+            onClick={() => setMenuOpen((prev) => !prev)}
+            className="md:hidden text-primary-foreground p-2 -ml-1 rounded-xl bg-white/10 hover:bg-white/20 transition-colors"
+            aria-label={menuOpen ? "Fechar menu" : "Abrir menu"}
+            aria-expanded={menuOpen}
+          >
+            {menuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+          </motion.button>
+          <div className="min-w-0">
+            <h1 className="text-primary-foreground font-bold text-lg tracking-tight truncate">
+              Painel Administrativo
+            </h1>
+            <p className="text-primary-foreground/70 text-sm truncate">
+              Patrimônio CCB Digital · v2.1
+            </p>
+          </div>
         </div>
         <motion.button
           whileTap={{ scale: 0.96 }}
           onClick={handleLogout}
-          className="text-primary-foreground/80 hover:text-primary-foreground p-2"
+          className="text-primary-foreground/80 hover:text-primary-foreground p-2 shrink-0"
+          title="Sair"
+          aria-label="Sair"
         >
           <LogOut className="w-5 h-5" />
         </motion.button>
       </div>
 
-      {/* Tabs */}
-      <div className="bg-background border-b border-border overflow-x-auto">
+      {/* Barra compacta no mobile com indicador da aba atual + recolhimento automático */}
+      <div className="md:hidden bg-background border-b border-border relative z-30">
+        <button
+          type="button"
+          onClick={() => setMenuOpen((prev) => !prev)}
+          className="w-full px-4 py-3 flex items-center justify-between text-sm font-bold text-primary"
+        >
+          <span className="flex items-center gap-2">
+            <CurrentIcon className="w-5 h-5" />
+            {currentTab.label}
+          </span>
+          <span className="flex items-center gap-1 text-xs font-semibold text-muted-foreground">
+            {menuOpen ? "Fechar" : "Menu"}
+            <ChevronDown
+              className={`w-4 h-4 transition-transform duration-200 ${menuOpen ? "rotate-180" : ""}`}
+            />
+          </span>
+        </button>
+
+        <AnimatePresence>
+          {menuOpen && (
+            <>
+              <div
+                className="fixed inset-0 top-[116px] bg-foreground/30 z-20"
+                onClick={() => setMenuOpen(false)}
+              />
+              <motion.nav
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: "auto" }}
+                exit={{ opacity: 0, height: 0 }}
+                transition={{ duration: 0.18 }}
+                className="relative z-30 overflow-hidden bg-background border-t border-border shadow-lg"
+                aria-label="Menu administrativo"
+              >
+                <div className="p-2 space-y-1">
+                  {tabs.map((tab) => {
+                    const Icon = tab.icon;
+                    const isActive = activeTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => handleSelectTab(tab.id)}
+                        className={`w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-sm font-semibold transition-colors ${
+                          isActive
+                            ? "bg-primary text-primary-foreground"
+                            : "text-foreground hover:bg-secondary"
+                        }`}
+                      >
+                        <Icon className="w-5 h-5 shrink-0" />
+                        <span>{tab.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </motion.nav>
+            </>
+          )}
+        </AnimatePresence>
+      </div>
+
+      {/* Tabs tradicionais no desktop/tablet */}
+      <div className="hidden md:block bg-background border-b border-border overflow-x-auto">
         <div className="max-w-[800px] mx-auto flex">
           {tabs.map((tab) => {
             const Icon = tab.icon;
@@ -63,7 +162,7 @@ const AdminArea: React.FC = () => {
             return (
               <button
                 key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
+                onClick={() => handleSelectTab(tab.id)}
                 className={`flex-1 min-w-0 flex flex-col items-center gap-1 py-3 px-2 text-xs font-semibold transition-colors relative ${
                   isActive ? "text-primary" : "text-muted-foreground"
                 }`}
