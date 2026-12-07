@@ -55,7 +55,7 @@ const InventoryImportStep: React.FC<InventoryImportStepProps> = ({ inventario, i
       }
 
       const pdfBlob = new Blob([buffer], { type: "application/pdf" });
-      const uploadPromise = uploadInventoryPdf(pdfBlob, "originais", file.name);
+      const uploadPromise = uploadInventoryPdf(pdfBlob, "originais", file.name, inventario.id);
       const localResult = await extrairItensDoPdfLocal(buffer);
 
       if (localResult.itens.length > 0) {

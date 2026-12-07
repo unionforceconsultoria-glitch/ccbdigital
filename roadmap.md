@@ -14,3 +14,5 @@
 - [x] CORREÇÃO — Publicar a versão compatível com a proteção e validar início, anexo do PDF e abertura da conferência no site
 - [ ] LEITURA DE ETIQUETAS — Melhorar captura de códigos de barras, preservar o código completo (ex.: `22-4479 / 000001`) e permitir conferência antes de localizar o bem
 - [x] CELULAR — Corrigir e validar no Android e iPhone o envio do PDF ao iniciar o inventário
+- [x] SEGURANÇA DE ARQUIVOS — Preparar envio autorizado e validar importação em telas Android/iPhone, negativas de acesso e caminhos gerados pelo servidor
+- [ ] SEGURANÇA DE ARQUIVOS — Ativar restrição somente das duas permissões selecionadas e atualizar seus achados; aguarda autorização para publicar junto, evitando interromper envios no site antigo

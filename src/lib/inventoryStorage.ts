@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { gerarProtocolo } from "@/lib/storage";
+import { uploadProtectedFile } from "@/lib/secureUpload";
 import {
   type InventarioRecord,
   type InventarioItem,
@@ -19,23 +20,9 @@ import {
   setInventoryAccessToken,
 } from "@/lib/secureApi";
 
-function safeId(): string {
-  const c = globalThis.crypto;
-  if (c?.randomUUID) return c.randomUUID();
-  return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-}
-
-export async function uploadInventoryPdf(file: File | Blob, folder: "originais" | "relatorios", fileNameHint: string): Promise<string> {
+export async function uploadInventoryPdf(file: File | Blob, folder: "originais" | "relatorios", fileNameHint: string, inventarioId: string): Promise<string> {
   const cleanHint = fileNameHint.replace(/[^a-zA-Z0-9._-]+/g, "_").slice(0, 60) || "inventario.pdf";
-  const path = `inventarios/${folder}/${safeId()}-${cleanHint.endsWith(".pdf") ? cleanHint : `${cleanHint}.pdf`}`;
-  const { error } = await supabase.storage.from("documentos").upload(path, file, {
-    contentType: "application/pdf",
-    cacheControl: "3600",
-    upsert: false,
-  });
-  if (error) throw error;
-  const { data } = supabase.storage.from("documentos").getPublicUrl(path);
-  return data.publicUrl;
+  return uploadProtectedFile(file, folder, cleanHint.endsWith(".pdf") ? cleanHint : `${cleanHint}.pdf`, inventarioId);
 }
 
 export async function extrairItensDoPdf(params: {
@@ -388,7 +375,7 @@ export const useConcluirInventario = () => {
       arquivarEmDocumentos: boolean;
     }) => {
       const fileName = `inventario-${input.inventario.igreja_nome.replace(/[^a-zA-Z0-9]+/g, "_")}-${input.inventario.data_inventario}.pdf`;
-      const relatorioUrl = await uploadInventoryPdf(input.relatorioBlob, "relatorios", fileName);
+      const relatorioUrl = await uploadInventoryPdf(input.relatorioBlob, "relatorios", fileName, input.inventario.id);
       return callSecureApi<{ relatorioUrl: string; arquivado: boolean }>("inventario-concluir", {
         inventarioId: input.inventario.id,
         relatorioUrl,

@@ -193,6 +193,32 @@ Deno.serve(async (req) => {
     const body = await req.json() as Record<string, unknown>;
     const action = requiredText(body.action, "a operação", 2, 60);
 
+    if (action === "storage-upload-grant") {
+      const folder = requiredText(body.folder, "a área do arquivo", 1, 20);
+      const filename = requiredText(body.filename, "o nome do arquivo", 1, 255);
+      const ext = filename.split(".").pop()?.toLowerCase() || "";
+      let prefix: string;
+      if (folder === "envios" || folder === "admin") {
+        if (folder === "admin") await requireAdmin(body.adminToken);
+        if (!["pdf", "jpg", "jpeg", "png", "heic", "heif", "webp"].includes(ext)) {
+          throw new HttpError("Formato de arquivo não permitido.");
+        }
+        prefix = folder;
+      } else if (folder === "originais" || folder === "relatorios") {
+        const inventoryId = requiredUuid(body.inventarioId, "o inventário");
+        await requireInventoryAccess(inventoryId, body);
+        if (ext !== "pdf") throw new HttpError("Selecione um arquivo em formato PDF.");
+        prefix = `inventarios/${folder}/${inventoryId}`;
+      } else {
+        throw new HttpError("Área de arquivo inválida.");
+      }
+      // The caller cannot choose an existing path or authorize overwrites.
+      const path = `${prefix}/${crypto.randomUUID()}.${ext}`;
+      const { data, error } = await db.storage.from("documentos").createSignedUploadUrl(path, { upsert: false });
+      if (error || !data) throw new HttpError("Não foi possível autorizar o envio do arquivo.", 500);
+      return json({ path: data.path, token: data.token });
+    }
+
     if (action === "admin-login") {
       const username = requiredText(body.username, "o usuário", 1, 60);
       const password = requiredText(body.password, "a senha", 1, 120);

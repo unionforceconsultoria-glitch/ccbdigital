@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { igrejas as igrejasFixas, type Igreja } from "@/data/churches";
 import { callSecureApi } from "@/lib/secureApi";
+import { uploadProtectedFile } from "@/lib/secureUpload";
 
 export interface Envio {
   id: string;
@@ -64,36 +65,13 @@ const MIME_EXT: Record<string, string> = {
   'application/pdf': 'pdf',
 };
 
-function safeId(): string {
-  // crypto.randomUUID não existe em Safari/iOS antigos
-  const c = (globalThis as any).crypto;
-  if (c?.randomUUID) return c.randomUUID();
-  return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-}
-
-async function uploadFile(file: File, folder: string): Promise<string> {
+async function uploadFile(file: File, folder: "envios" | "admin"): Promise<string> {
   const rawExt = (file.name.split('.').pop() || '').toLowerCase();
   const ext =
     (/^[a-z0-9]{2,5}$/.test(rawExt) ? rawExt : '') ||
     MIME_EXT[file.type] ||
     'bin';
-  const fileName = `${folder}/${safeId()}.${ext}`;
-
-  const { error } = await supabase.storage
-    .from('documentos')
-    .upload(fileName, file, {
-      contentType: file.type || 'application/octet-stream',
-      cacheControl: '3600',
-      upsert: false,
-    });
-
-  if (error) throw error;
-  
-  const { data } = supabase.storage
-    .from('documentos')
-    .getPublicUrl(fileName);
-  
-  return data.publicUrl;
+  return uploadProtectedFile(file, folder, `documento.${ext}`);
 }
 
 // Hooks para Envios
