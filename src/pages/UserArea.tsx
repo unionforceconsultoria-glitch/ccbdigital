@@ -136,7 +136,7 @@ const UserArea: React.FC = () => {
   const [arquivo, setArquivo] = useState<File | null>(null);
   const [protocolo, setProtocolo] = useState<string | null>(null);
   const [error, setError] = useState("");
-  const [envioInfo, setEnvioInfo] = useState<{ igreja: string; mes: string } | null>(null);
+  const [envioInfo, setEnvioInfo] = useState<{ igreja: string; mes: string; tipoFormulario: string } | null>(null);
   const [copiado, setCopiado] = useState(false);
   const [categoriaFiltro, setCategoriaFiltro] = useState("");
   const [isScanning, setIsScanning] = useState(false);
@@ -165,7 +165,7 @@ const UserArea: React.FC = () => {
 
   const gerarTextoCompartilhamento = () => {
     if (!protocolo || !envioInfo) return "";
-    return `📄 Protocolo de Envio - Patrimônio CCB Digital\n\nIgreja: ${envioInfo.igreja}\nMês de referência: ${formatarMes(envioInfo.mes)}\nProtocolo: ${protocolo}`;
+    return `📄 Protocolo de Envio - Patrimônio CCB Digital\n\nIgreja: ${envioInfo.igreja}\nFormulário: ${envioInfo.tipoFormulario}\nMês de referência: ${formatarMes(envioInfo.mes)}\nProtocolo: ${protocolo}`;
   };
 
   const compartilharProtocolo = async () => {
@@ -268,7 +268,11 @@ const UserArea: React.FC = () => {
       });
 
       setProtocolo(envio.protocolo);
-      setEnvioInfo({ igreja: igreja.nome, mes: mesReferencia });
+      setEnvioInfo({
+        igreja: igreja.nome,
+        mes: mesReferencia,
+        tipoFormulario: envio.tipo_formulario || tipoFormulario,
+      });
     } catch (err: any) {
       console.error(err);
       const msg = err?.message || err?.error_description || "";
@@ -436,6 +440,7 @@ const UserArea: React.FC = () => {
               {envioInfo && (
                 <div className="mt-4 text-sm text-muted-foreground space-y-1">
                   <p><span className="font-semibold text-foreground">Igreja:</span> {envioInfo.igreja}</p>
+                  <p><span className="font-semibold text-foreground">Formulário:</span> {envioInfo.tipoFormulario}</p>
                   <p><span className="font-semibold text-foreground">Mês de referência:</span> {formatarMes(envioInfo.mes)}</p>
                 </div>
               )}
