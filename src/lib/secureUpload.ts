@@ -3,7 +3,7 @@ import { callSecureApi } from "@/lib/secureApi";
 
 export async function uploadProtectedFile(
   file: File | Blob,
-  folder: "envios" | "admin" | "originais" | "relatorios",
+  folder: "envios" | "admin" | "originais" | "relatorios" | "assinaturas",
   filename: string,
   inventarioId?: string,
 ): Promise<string> {

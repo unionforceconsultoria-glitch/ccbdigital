@@ -12,6 +12,7 @@ import {
   Church,
   MessageCircle,
   ClipboardList,
+  FileSignature,
   Menu,
   X,
   ChevronDown,
@@ -24,6 +25,7 @@ import AdminFileManager from "@/components/admin/AdminFileManager";
 import AdminIgrejas from "@/components/admin/AdminIgrejas";
 import AdminCobranca from "@/components/admin/AdminCobranca";
 import AdminInventario from "@/components/admin/AdminInventario";
+import AdminConselhoFiscal from "@/components/admin/AdminConselhoFiscal";
 
 const tabs = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -33,6 +35,7 @@ const tabs = [
   { id: "documentos", label: "Documentos", icon: FolderUp },
   { id: "igrejas", label: "Igrejas", icon: Church },
   { id: "cobranca", label: "Cobrança", icon: MessageCircle },
+  { id: "conselho", label: "Conselho", icon: FileSignature },
   { id: "inventario", label: "Inventário", icon: ClipboardList },
 ] as const;
 
@@ -190,6 +193,7 @@ const AdminArea: React.FC = () => {
         {activeTab === "documentos" && <AdminDocuments />}
         {activeTab === "igrejas" && <AdminIgrejas />}
         {activeTab === "cobranca" && <AdminCobranca />}
+        {activeTab === "conselho" && <AdminConselhoFiscal />}
         {activeTab === "inventario" && <AdminInventario />}
       </div>
     </div>

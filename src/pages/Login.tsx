@@ -1,10 +1,14 @@
 import React, { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
-import { useAuth } from "@/context/AuthContext";
-import { LogIn, Eye, EyeOff, ArrowLeft } from "lucide-react";
+import { useAuth, type LoginMode } from "@/context/AuthContext";
+import { LogIn, Eye, EyeOff, ArrowLeft, Shield, FileSignature } from "lucide-react";
 
 const Login: React.FC = () => {
+  const location = useLocation();
+  const initialMode: LoginMode = location.pathname.includes("conselho") ? "conselho" : "admin";
+
+  const [mode, setMode] = useState<LoginMode>(initialMode);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -21,10 +25,13 @@ const Login: React.FC = () => {
       return;
     }
     setLoading(true);
-    const res = await login(username.trim(), password);
+    const res = await login(username.trim(), password, mode);
     setLoading(false);
-    if (res.ok) navigate("/admin");
-    else setError(res.error || "Credenciais inválidas.");
+    if (res.ok) {
+      navigate(res.role === "conselho" ? "/conselho" : "/admin");
+    } else {
+      setError(res.error || "Credenciais inválidas.");
+    }
   };
 
   return (
@@ -45,16 +52,54 @@ const Login: React.FC = () => {
         </button>
 
         {/* Header */}
-        <div className="text-center mb-8">
+        <div className="text-center mb-6">
           <div className="w-16 h-16 bg-primary rounded-2xl flex items-center justify-center mx-auto mb-4">
-            <span className="text-primary-foreground font-bold text-2xl">CCB</span>
+            {mode === "conselho" ? (
+              <FileSignature className="w-8 h-8 text-primary-foreground" />
+            ) : (
+              <span className="text-primary-foreground font-bold text-2xl">CCB</span>
+            )}
           </div>
           <h1 className="text-2xl font-bold text-primary tracking-tight">
-            Acesso Administrativo
+            {mode === "conselho" ? "Conselho Fiscal" : "Acesso Administrativo"}
           </h1>
           <p className="text-muted-foreground mt-2 text-base">
             Patrimônio CCB Digital · v3.5
           </p>
+        </div>
+
+        {/* Tipo de Acesso */}
+        <div className="grid grid-cols-2 gap-1.5 p-1 bg-secondary rounded-xl mb-5">
+          <button
+            type="button"
+            onClick={() => {
+              setMode("admin");
+              setError("");
+            }}
+            className={`py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+              mode === "admin"
+                ? "bg-background text-primary shadow-sm"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <Shield className="w-4 h-4" />
+            Administração
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMode("conselho");
+              setError("");
+            }}
+            className={`py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+              mode === "conselho"
+                ? "bg-background text-primary shadow-sm"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <FileSignature className="w-4 h-4" />
+            Conselho Fiscal
+          </button>
         </div>
 
         {/* Form */}
@@ -65,7 +110,7 @@ const Login: React.FC = () => {
               type="text"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              placeholder="Admin"
+              placeholder={mode === "conselho" ? "conselho1" : "Admin"}
               autoComplete="username"
               className="w-full touch-target px-4 rounded-xl bg-secondary border-0 border-b-2 border-transparent focus:border-primary focus:outline-none text-base transition-colors"
             />

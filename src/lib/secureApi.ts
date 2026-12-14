@@ -1,6 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
 
 const ADMIN_TOKEN_KEY = "ccb_admin_access_token";
+const CONSELHO_TOKEN_KEY = "ccb_conselho_access_token";
 const INVENTORY_KEYS = "ccb_inventory_access_keys";
 
 function readInventoryKeys(): Record<string, string> {
@@ -29,6 +30,26 @@ export function setAdminToken(token: string): void {
 export function clearAdminToken(): void {
   try {
     localStorage.removeItem(ADMIN_TOKEN_KEY);
+  } catch {}
+}
+
+export function getConselhoToken(): string | null {
+  try {
+    return localStorage.getItem(CONSELHO_TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setConselhoToken(token: string): void {
+  try {
+    localStorage.setItem(CONSELHO_TOKEN_KEY, token);
+  } catch {}
+}
+
+export function clearConselhoToken(): void {
+  try {
+    localStorage.removeItem(CONSELHO_TOKEN_KEY);
   } catch {}
 }
 
@@ -64,6 +85,8 @@ export async function callSecureApi<T>(
   const body: Record<string, unknown> = { action, ...payload };
   const adminToken = getAdminToken();
   if (adminToken) body.adminToken = adminToken;
+  const conselhoToken = getConselhoToken();
+  if (conselhoToken) body.conselhoToken = conselhoToken;
   if (inventarioId) {
     const accessToken = getInventoryAccessToken(inventarioId);
     if (accessToken) body.accessToken = accessToken;

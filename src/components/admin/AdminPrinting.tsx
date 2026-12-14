@@ -1,7 +1,13 @@
 import { downloadAsPdf } from "@/lib/downloadAsPdf";
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { tiposFormulario } from "@/data/churches";
 import { useEnvios, useIgrejas } from "@/lib/storage";
+import {
+  useConselhoAssinaturasAdmin,
+  groupAssinaturasByEnvio,
+  TOTAL_CONSELHO_MEMBROS,
+} from "@/lib/conselhoStorage";
+import { isFormulario148 } from "@/lib/formDeadline";
 import {
   Download,
   Printer,
@@ -48,7 +54,9 @@ const AdminPrinting: React.FC = () => {
   const [mesFiltro, setMesFiltro] = useState(defaultMonth);
   const [igrejaFiltro, setIgrejaFiltro] = useState("");
   const [tipoFiltro, setTipoFiltro] = useState("");
+  const [statusAssFiltro, setStatusAssFiltro] = useState<"todos" | "prontos" | "pendentes">("todos");
   const { data: igrejas = [] } = useIgrejas();
+  const { data: assinaturas = [] } = useConselhoAssinaturasAdmin();
   const [isZipping, setIsZipping] = useState(false);
   const [isProcessingPdf, setIsProcessingPdf] = useState(false);
   const [pdfProgressMsg, setPdfProgressMsg] = useState("");
@@ -56,11 +64,18 @@ const AdminPrinting: React.FC = () => {
 
   const { data: envios = [] } = useEnvios();
   const mesRef = mesFiltro;
+  const assinaturasMap = useMemo(() => groupAssinaturasByEnvio(assinaturas), [assinaturas]);
 
   const filtered = envios.filter((e) => {
     if (e.mes_referencia !== mesRef) return false;
     if (igrejaFiltro && e.igreja_id !== Number(igrejaFiltro)) return false;
     if (tipoFiltro && e.tipo_formulario !== tipoFiltro) return false;
+    if (statusAssFiltro !== "todos") {
+      if (!isFormulario148(e.tipo_formulario)) return false;
+      const count = (assinaturasMap.get(e.id) || []).length;
+      if (statusAssFiltro === "prontos" && count < TOTAL_CONSELHO_MEMBROS) return false;
+      if (statusAssFiltro === "pendentes" && count >= TOTAL_CONSELHO_MEMBROS) return false;
+    }
     return true;
   });
 
@@ -97,6 +112,7 @@ const AdminPrinting: React.FC = () => {
       tipo_formulario: e.tipo_formulario,
       protocolo: e.protocolo,
       mes_referencia: e.mes_referencia,
+      assinaturasConselho: assinaturasMap.get(e.id) || [],
     }));
   };
 
@@ -213,7 +229,8 @@ const AdminPrinting: React.FC = () => {
             </h4>
             <p className="text-xs text-muted-foreground">
               Fotos e PDFs são convertidos automaticamente para páginas A4
-              nítidas, com fundo limpo e sem cortes nas bordas.
+              nítidas, com fundo limpo e sem cortes nas bordas. Formulários 14.8
+              recebem automaticamente o verso com as 3 assinaturas do Conselho Fiscal.
             </p>
           </div>
         </div>
@@ -256,6 +273,28 @@ const AdminPrinting: React.FC = () => {
               </option>
             ))}
           </select>
+        </div>
+        <div className="flex flex-wrap gap-1.5 pt-1">
+          {(
+            [
+              { id: "todos", label: "Todos" },
+              { id: "prontos", label: "14.8 Prontos p/ Impressão (3/3)" },
+              { id: "pendentes", label: "14.8 Pendentes de Assinatura" },
+            ] as const
+          ).map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              onClick={() => setStatusAssFiltro(f.id)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                statusAssFiltro === f.id
+                  ? "bg-primary text-primary-foreground"
+                  : "bg-secondary text-foreground hover:bg-muted"
+              }`}
+            >
+              {f.label}
+            </button>
+          ))}
         </div>
       </div>
 
@@ -352,6 +391,9 @@ const AdminPrinting: React.FC = () => {
               const isImage = /\.(jpg|jpeg|png|webp|bmp|gif)$/i.test(
                 envio.arquivo_nome
               );
+              const is148 = isFormulario148(envio.tipo_formulario);
+              const assCount = is148 ? (assinaturasMap.get(envio.id) || []).length : 0;
+              const isPronto = is148 && assCount >= TOTAL_CONSELHO_MEMBROS;
 
               return (
                 <div
@@ -386,6 +428,19 @@ const AdminPrinting: React.FC = () => {
                       >
                         {isImage ? "Foto / Digitalizado" : "PDF"}
                       </span>
+                      {is148 && (
+                        <span
+                          className={`text-[10px] px-2 py-0.5 rounded-full font-bold shrink-0 ${
+                            isPronto
+                              ? "bg-green-100 text-green-800 dark:bg-green-950/60 dark:text-green-300"
+                              : "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                          }`}
+                        >
+                          {isPronto
+                            ? `Pronto ${assCount}/${TOTAL_CONSELHO_MEMBROS}`
+                            : `Conselho ${assCount}/${TOTAL_CONSELHO_MEMBROS}`}
+                        </span>
+                      )}
                     </div>
                     <p className="text-xs text-muted-foreground mt-1 truncate">
                       {envio.tipo_formulario} · Protocolo:{" "}

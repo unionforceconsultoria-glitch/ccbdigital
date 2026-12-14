@@ -1,6 +1,12 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useEnvios, getMesAnterior, useIgrejas } from "@/lib/storage";
-import { Church, ChevronDown, FileDown } from "lucide-react";
+import {
+  useConselhoAssinaturasAdmin,
+  groupAssinaturasByEnvio,
+  TOTAL_CONSELHO_MEMBROS,
+} from "@/lib/conselhoStorage";
+import { isFormulario148 } from "@/lib/formDeadline";
+import { Church, ChevronDown, FileDown, FileSignature, ArrowRight, CheckCircle2, Clock } from "lucide-react";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 
@@ -27,11 +33,41 @@ const getYears = () => {
 const AdminDashboard: React.FC = () => {
   const { data: envios = [] } = useEnvios();
   const { data: igrejas = [] } = useIgrejas();
+  const { data: assinaturas = [] } = useConselhoAssinaturasAdmin();
   const mesAtualDefault = getMesAnterior();
   const [mesSelecionado, setMesSelecionado] = useState(mesAtualDefault);
 
   const [anoStr, mesStr] = mesSelecionado.split("-");
   const mesLabel = meses.find((m) => m.value === mesStr)?.label || mesStr;
+
+  const assinaturasMap = useMemo(() => groupAssinaturasByEnvio(assinaturas), [assinaturas]);
+
+  const envios148Mes = useMemo(
+    () =>
+      envios.filter(
+        (e) => e.mes_referencia === mesSelecionado && isFormulario148(e.tipo_formulario),
+      ),
+    [envios, mesSelecionado],
+  );
+
+  const fluxo148 = useMemo(() => {
+    let pendentes = 0;
+    let prontos = 0;
+    const itens = envios148Mes.map((e) => {
+      const list = assinaturasMap.get(e.id) || [];
+      const count = list.length;
+      const pronto = count >= TOTAL_CONSELHO_MEMBROS;
+      if (pronto) prontos++;
+      else pendentes++;
+      return { envio: e, count, pronto };
+    });
+    return {
+      totalEnviados: envios148Mes.length,
+      pendentes,
+      prontos,
+      itens,
+    };
+  }, [envios148Mes, assinaturasMap]);
 
   const igrejasQueEnviaram = new Set(
     envios.filter((e) => e.mes_referencia === mesSelecionado).map((e) => e.igreja_id)
@@ -169,6 +205,80 @@ const AdminDashboard: React.FC = () => {
           <p className="text-3xl font-bold text-destructive tabular-nums">{pendentes}</p>
           <p className="text-xs font-semibold text-muted-foreground mt-1">Pendentes</p>
         </div>
+      </div>
+
+      {/* Fluxo do Conselho Fiscal (Formulário 14.8) */}
+      <div className="bg-background rounded-2xl card-shadow p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="font-bold text-primary flex items-center gap-2 text-sm sm:text-base">
+            <FileSignature className="w-5 h-5" />
+            Conselho Fiscal (14.8) — {mesLabel} / {anoStr}
+          </h3>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2 items-stretch">
+          <div className="bg-secondary/70 rounded-xl p-3 text-center relative border border-border">
+            <p className="text-2xl font-bold text-primary tabular-nums">{fluxo148.totalEnviados}</p>
+            <p className="text-[11px] font-bold text-foreground mt-0.5">1. Enviados</p>
+            <p className="text-[10px] text-muted-foreground">Formulários 14.8</p>
+            <ArrowRight className="hidden sm:block w-4 h-4 text-muted-foreground absolute -right-3 top-1/2 -translate-y-1/2 z-10 bg-background rounded-full" />
+          </div>
+
+          <div className="bg-amber-50 dark:bg-amber-950/30 rounded-xl p-3 text-center relative border border-amber-200 dark:border-amber-800">
+            <p className="text-2xl font-bold text-amber-600 dark:text-amber-400 tabular-nums">
+              {fluxo148.pendentes}
+            </p>
+            <p className="text-[11px] font-bold text-foreground mt-0.5">2. Pendentes</p>
+            <p className="text-[10px] text-muted-foreground">Aguardando 3 assin.</p>
+            <ArrowRight className="hidden sm:block w-4 h-4 text-muted-foreground absolute -right-3 top-1/2 -translate-y-1/2 z-10 bg-background rounded-full" />
+          </div>
+
+          <div className="bg-green-50 dark:bg-green-950/30 rounded-xl p-3 text-center border border-green-200 dark:border-green-800">
+            <p className="text-2xl font-bold text-green-600 dark:text-green-400 tabular-nums">
+              {fluxo148.prontos}
+            </p>
+            <p className="text-[11px] font-bold text-foreground mt-0.5">3. Concluídos</p>
+            <p className="text-[10px] text-muted-foreground">Prontos p/ impressão</p>
+          </div>
+        </div>
+
+        {fluxo148.itens.length > 0 ? (
+          <div className="space-y-1.5 pt-1 max-h-60 overflow-y-auto">
+            {fluxo148.itens.map(({ envio, count, pronto }) => (
+              <div
+                key={envio.id}
+                className="flex items-center justify-between px-3 py-2 rounded-xl bg-secondary/50 text-xs gap-2"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  {pronto ? (
+                    <CheckCircle2 className="w-4 h-4 text-green-600 shrink-0" />
+                  ) : (
+                    <Clock className="w-4 h-4 text-amber-600 shrink-0" />
+                  )}
+                  <span className="font-semibold text-foreground truncate">{envio.igreja_nome}</span>
+                  <span className="text-muted-foreground font-mono hidden sm:inline">
+                    {envio.protocolo}
+                  </span>
+                </div>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[11px] font-bold shrink-0 ${
+                    pronto
+                      ? "bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300"
+                      : "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"
+                  }`}
+                >
+                  {pronto
+                    ? `Pronto p/ impressão (${count}/${TOTAL_CONSELHO_MEMBROS})`
+                    : `Pendente (${count}/${TOTAL_CONSELHO_MEMBROS})`}
+                </span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="text-xs text-muted-foreground text-center py-2">
+            Nenhum formulário 14.8 enviado em {mesLabel}/{anoStr}.
+          </p>
+        )}
       </div>
 
       {/* Church list */}

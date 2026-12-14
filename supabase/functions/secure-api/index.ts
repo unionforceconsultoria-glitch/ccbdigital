@@ -88,6 +88,67 @@ async function requireAdmin(token: unknown): Promise<void> {
   if (!(await isAdmin(token))) throw new HttpError("Sua sessão administrativa expirou. Entre novamente.", 401);
 }
 
+async function hashPassword(password: string): Promise<string> {
+  const saltBytes = new Uint8Array(16);
+  crypto.getRandomValues(saltBytes);
+  const salt = Array.from(saltBytes).map((b) => b.toString(16).padStart(2, "0")).join("");
+  const hash = await sha256(`${salt}:${password}`);
+  return `${salt}:${hash}`;
+}
+
+async function verifyPassword(password: string, stored: string): Promise<boolean> {
+  const [salt, expected] = String(stored || "").split(":");
+  if (!salt || !expected) return false;
+  const actual = await sha256(`${salt}:${password}`);
+  return actual === expected;
+}
+
+interface ConselhoMemberRow {
+  id: string;
+  nome: string;
+  username: string;
+  ordem: number;
+  assinatura_url: string | null;
+  ativo: boolean;
+}
+
+async function getConselhoMemberFromToken(token: unknown): Promise<ConselhoMemberRow | null> {
+  if (typeof token !== "string" || token.length < 32 || token.length > 128) return null;
+  const tokenHash = await sha256(token);
+  const { data: session, error } = await db
+    .from("conselho_sessions")
+    .select("id, membro_id, expires_at")
+    .eq("token_hash", tokenHash)
+    .maybeSingle();
+  if (error || !session) return null;
+  if (new Date(session.expires_at).getTime() <= Date.now()) {
+    await db.from("conselho_sessions").delete().eq("id", session.id);
+    return null;
+  }
+  const { data: membro, error: memError } = await db
+    .from("conselho_membros")
+    .select("id, nome, username, ordem, assinatura_url, ativo")
+    .eq("id", session.membro_id)
+    .maybeSingle();
+  if (memError || !membro || !membro.ativo) return null;
+  return membro as ConselhoMemberRow;
+}
+
+async function requireConselho(token: unknown): Promise<ConselhoMemberRow> {
+  const member = await getConselhoMemberFromToken(token);
+  if (!member) throw new HttpError("Sua sessão do Conselho Fiscal expirou ou o acesso está inativo. Entre novamente.", 401);
+  return member;
+}
+
+function validSignatureUrl(url: unknown): string | null {
+  const text = optionalText(url, 1000);
+  if (!text) return null;
+  if (!text.startsWith("https://wypeqsycmckfmotjllpm.supabase.co/storage/v1/object/public/documentos/")) {
+    throw new HttpError("A assinatura precisa estar armazenada no bucket de documentos.");
+  }
+  return text;
+}
+
 async function canAccessInventory(inventoryId: string, body: Record<string, unknown>): Promise<boolean> {
   if (await isAdmin(body.adminToken)) return true;
   if (typeof body.accessToken !== "string" || body.accessToken.length < 32 || body.accessToken.length > 128) return false;
@@ -251,6 +312,16 @@ Deno.serve(async (req) => {
           throw new HttpError("Formato de arquivo não permitido.");
         }
         prefix = folder;
+      } else if (folder === "assinaturas") {
+        const adminOk = await isAdmin(body.adminToken);
+        const conselhoMember = adminOk ? null : await getConselhoMemberFromToken(body.conselhoToken);
+        if (!adminOk && !conselhoMember) {
+          throw new HttpError("Sua sessão expirou. Entre novamente para enviar a assinatura.", 401);
+        }
+        if (!["png", "jpg", "jpeg", "webp"].includes(ext)) {
+          throw new HttpError("Envie a assinatura em formato PNG, JPG ou WEBP.");
+        }
+        prefix = "assinaturas";
       } else if (folder === "originais" || folder === "relatorios") {
         const inventoryId = requiredUuid(body.inventarioId, "o inventário");
         await requireInventoryAccess(inventoryId, body);
@@ -569,6 +640,226 @@ Deno.serve(async (req) => {
       if (error) throw new HttpError("Não foi possível concluir o inventário.", 500);
       await addHistory(inventoryId, "concluido", "Inventário concluído e relatório final gerado.", inventario.responsavel);
       return json({ relatorioUrl, arquivado });
+    }
+
+    // =================== Conselho Fiscal ===================
+
+    if (action === "conselho-login") {
+      const username = requiredText(body.username, "o usuário", 2, 60).toLowerCase();
+      const password = requiredText(body.password, "a senha", 1, 120);
+      const { data: membro, error } = await db
+        .from("conselho_membros")
+        .select("id, nome, username, password_hash, ordem, assinatura_url, ativo")
+        .eq("username", username)
+        .maybeSingle();
+      if (error || !membro || !membro.ativo || !(await verifyPassword(password, membro.password_hash))) {
+        throw new HttpError("Usuário ou senha do Conselho Fiscal inválidos.", 401);
+      }
+      const token = randomToken();
+      const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+      await db.from("conselho_sessions").delete().lt("expires_at", new Date().toISOString());
+      const { error: sessError } = await db.from("conselho_sessions").insert({
+        membro_id: membro.id,
+        token_hash: await sha256(token),
+        expires_at: expiresAt,
+      });
+      if (sessError) throw new HttpError("Não foi possível iniciar a sessão do Conselho Fiscal.", 500);
+      return json({
+        token,
+        expiresAt,
+        membro: {
+          id: membro.id,
+          nome: membro.nome,
+          username: membro.username,
+          ordem: membro.ordem,
+          assinatura_url: membro.assinatura_url,
+          ativo: membro.ativo,
+        },
+      });
+    }
+
+    if (action === "conselho-validate") {
+      const membro = await getConselhoMemberFromToken(body.conselhoToken);
+      return json({ valid: Boolean(membro), membro });
+    }
+
+    if (action === "conselho-logout") {
+      if (typeof body.conselhoToken === "string" && body.conselhoToken.length >= 32) {
+        await db.from("conselho_sessions").delete().eq("token_hash", await sha256(body.conselhoToken));
+      }
+      return json({ ok: true });
+    }
+
+    if (action === "conselho-membros-list") {
+      await requireAdmin(body.adminToken);
+      const { data, error } = await db
+        .from("conselho_membros")
+        .select("id, nome, username, ordem, assinatura_url, ativo, created_at, updated_at")
+        .order("ordem", { ascending: true })
+        .order("nome", { ascending: true });
+      if (error) throw new HttpError("Não foi possível carregar os membros do Conselho Fiscal.", 500);
+      return json({ membros: data || [] });
+    }
+
+    if (action === "conselho-membro-upsert") {
+      await requireAdmin(body.adminToken);
+      const id = body.id ? requiredUuid(body.id, "o membro") : null;
+      const nome = requiredText(body.nome, "o nome do membro", 2, 120);
+      const username = requiredText(body.username, "o usuário de acesso", 3, 60).toLowerCase().replace(/\s+/g, "");
+      if (!/^[a-z0-9._-]{3,60}$/.test(username)) {
+        throw new HttpError("O usuário deve conter apenas letras, números, ponto, traço ou sublinhado.");
+      }
+      const ordem = Number(body.ordem);
+      if (!Number.isSafeInteger(ordem) || ordem < 1 || ordem > 3) {
+        throw new HttpError("A posição do membro deve ser 1, 2 ou 3.");
+      }
+      const assinaturaUrl = validSignatureUrl(body.assinatura_url);
+      const ativo = body.ativo !== false;
+
+      if (id) {
+        const patch: Record<string, unknown> = {
+          nome,
+          username,
+          ordem,
+          ativo,
+          updated_at: new Date().toISOString(),
+        };
+        if (body.assinatura_url !== undefined) patch.assinatura_url = assinaturaUrl;
+        if (typeof body.password === "string" && body.password.trim().length > 0) {
+          patch.password_hash = await hashPassword(requiredText(body.password, "a senha", 4, 120));
+        }
+        const { data, error } = await db
+          .from("conselho_membros")
+          .update(patch)
+          .eq("id", id)
+          .select("id, nome, username, ordem, assinatura_url, ativo, created_at, updated_at")
+          .single();
+        if (error) {
+          if (error.code === "23505") throw new HttpError("Já existe um membro com esse usuário de acesso.");
+          throw new HttpError("Não foi possível atualizar o membro do Conselho Fiscal.", 500);
+        }
+        return json({ membro: data });
+      }
+
+      const password = requiredText(body.password, "a senha", 4, 120);
+      const passwordHash = await hashPassword(password);
+      const { data, error } = await db
+        .from("conselho_membros")
+        .insert({
+          nome,
+          username,
+          password_hash: passwordHash,
+          ordem,
+          assinatura_url: assinaturaUrl,
+          ativo,
+        })
+        .select("id, nome, username, ordem, assinatura_url, ativo, created_at, updated_at")
+        .single();
+      if (error) {
+        if (error.code === "23505") throw new HttpError("Já existe um membro com esse usuário de acesso.");
+        throw new HttpError("Não foi possível cadastrar o membro do Conselho Fiscal.", 500);
+      }
+      return json({ membro: data });
+    }
+
+    if (action === "conselho-membro-delete") {
+      await requireAdmin(body.adminToken);
+      const id = requiredUuid(body.id, "o membro");
+      const { error } = await db.from("conselho_membros").delete().eq("id", id);
+      if (error) throw new HttpError("Não foi possível excluir o membro do Conselho Fiscal.", 500);
+      return json({ ok: true });
+    }
+
+    if (action === "conselho-minha-assinatura") {
+      const membro = await requireConselho(body.conselhoToken);
+      const assinaturaUrl = validSignatureUrl(body.assinatura_url);
+      if (!assinaturaUrl) throw new HttpError("Envie a imagem da sua assinatura.");
+      const { data, error } = await db
+        .from("conselho_membros")
+        .update({ assinatura_url: assinaturaUrl, updated_at: new Date().toISOString() })
+        .eq("id", membro.id)
+        .select("id, nome, username, ordem, assinatura_url, ativo")
+        .single();
+      if (error) throw new HttpError("Não foi possível salvar sua assinatura.", 500);
+      return json({ membro: data });
+    }
+
+    if (action === "conselho-envios-list") {
+      await requireConselho(body.conselhoToken);
+      let enviosQuery = db
+        .from("envios")
+        .select("*")
+        .ilike("tipo_formulario", "%14.8%")
+        .order("data_envio", { ascending: false });
+      const mes = optionalText(body.mes_referencia, 7);
+      if (mes) {
+        if (!/^[0-9]{4}-(0[1-9]|1[0-2])$/.test(mes)) throw new HttpError("Mês de referência inválido.");
+        enviosQuery = enviosQuery.eq("mes_referencia", mes);
+      }
+      const { data: enviosData, error: envError } = await enviosQuery;
+      if (envError) throw new HttpError("Não foi possível carregar os formulários 14.8.", 500);
+
+      const envioIds = (enviosData || []).map((e) => e.id);
+      let assinaturas: unknown[] = [];
+      if (envioIds.length > 0) {
+        const { data: assData, error: assError } = await db
+          .from("conselho_assinaturas")
+          .select("*")
+          .in("envio_id", envioIds)
+          .order("membro_ordem", { ascending: true })
+          .order("assinado_em", { ascending: true });
+        if (assError) throw new HttpError("Não foi possível carregar as assinaturas.", 500);
+        assinaturas = assData || [];
+      }
+      return json({ envios: enviosData || [], assinaturas });
+    }
+
+    if (action === "conselho-assinar") {
+      const membro = await requireConselho(body.conselhoToken);
+      const envioId = requiredUuid(body.envio_id, "o formulário");
+      if (!membro.assinatura_url) {
+        throw new HttpError("Cadastre ou faça o upload da sua assinatura antes de assinar os formulários.");
+      }
+      const { data: envio, error: envError } = await db
+        .from("envios")
+        .select("id, tipo_formulario")
+        .eq("id", envioId)
+        .maybeSingle();
+      if (envError || !envio) throw new HttpError("Formulário não encontrado.", 404);
+      if (!/(?:^|\b)14\.8(?:\b|$)/.test(String(envio.tipo_formulario || ""))) {
+        throw new HttpError("A assinatura do Conselho Fiscal é exclusiva para formulários 14.8.");
+      }
+
+      const observacao = optionalText(body.observacao, 500);
+      const { data, error } = await db
+        .from("conselho_assinaturas")
+        .upsert(
+          {
+            envio_id: envioId,
+            membro_id: membro.id,
+            membro_nome: membro.nome,
+            membro_ordem: membro.ordem,
+            assinatura_url: membro.assinatura_url,
+            observacao,
+            assinado_em: new Date().toISOString(),
+          },
+          { onConflict: "envio_id,membro_id" },
+        )
+        .select()
+        .single();
+      if (error) throw new HttpError("Não foi possível registrar sua assinatura.", 500);
+      return json({ assinatura: data });
+    }
+
+    if (action === "conselho-assinaturas-list") {
+      await requireAdmin(body.adminToken);
+      const { data, error } = await db
+        .from("conselho_assinaturas")
+        .select("*")
+        .order("membro_ordem", { ascending: true })
+        .order("assinado_em", { ascending: true });
+      if (error) throw new HttpError("Não foi possível carregar as assinaturas do Conselho Fiscal.", 500);
+      return json({ assinaturas: data || [] });
     }
 
     throw new HttpError("Operação não reconhecida.", 404);

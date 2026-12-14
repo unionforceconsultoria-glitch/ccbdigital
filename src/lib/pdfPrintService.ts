@@ -1,5 +1,7 @@
-import { PDFDocument, PageSizes } from "pdf-lib";
+import { PDFDocument, PageSizes, StandardFonts, rgb } from "pdf-lib";
 import { saveAs } from "file-saver";
+import type { ConselhoAssinatura } from "@/lib/conselhoStorage";
+import { isFormulario148 } from "@/lib/formDeadline";
 
 export interface EnvioDocumento {
   id: string;
@@ -9,6 +11,7 @@ export interface EnvioDocumento {
   tipo_formulario: string;
   protocolo?: string;
   mes_referencia?: string;
+  assinaturasConselho?: ConselhoAssinatura[];
 }
 
 /**
@@ -191,12 +194,202 @@ export async function generateUnifiedA4Pdf(
           mergedPdf.addPage(copiedPage);
         }
       }
+
+      if (isFormulario148(doc.tipo_formulario)) {
+        await appendConselhoBackPage(mergedPdf, doc);
+      }
     } catch (err) {
       console.error(`Erro ao processar documento ${doc.arquivo_nome}:`, err);
     }
   }
 
   return await mergedPdf.save();
+}
+
+async function appendConselhoBackPage(
+  mergedPdf: PDFDocument,
+  doc: EnvioDocumento,
+): Promise<void> {
+  const page = mergedPdf.addPage(PageSizes.A4);
+  const pageW = page.getWidth();
+  const pageH = page.getHeight();
+  const fontRegular = await mergedPdf.embedFont(StandardFonts.Helvetica);
+  const fontBold = await mergedPdf.embedFont(StandardFonts.HelveticaBold);
+
+  const margin = 42;
+  const contentW = pageW - margin * 2;
+
+  // Cabeçalho do verso
+  page.drawRectangle({
+    x: 0,
+    y: pageH - 76,
+    width: pageW,
+    height: 76,
+    color: rgb(0.11, 0.21, 0.36),
+  });
+
+  page.drawText("CONSELHO FISCAL - ASSINATURAS DO FORMULARIO 14.8", {
+    x: margin,
+    y: pageH - 36,
+    size: 13,
+    font: fontBold,
+    color: rgb(1, 1, 1),
+  });
+  page.drawText("Verso oficial de conferencia e validacao digital - Patrimonio CCB Digital", {
+    x: margin,
+    y: pageH - 56,
+    size: 9.5,
+    font: fontRegular,
+    color: rgb(0.86, 0.91, 0.98),
+  });
+
+  // Dados do formulário
+  const infoBoxTop = pageH - 96;
+  const infoBoxH = 74;
+  page.drawRectangle({
+    x: margin,
+    y: infoBoxTop - infoBoxH,
+    width: contentW,
+    height: infoBoxH,
+    color: rgb(0.96, 0.97, 0.99),
+    borderColor: rgb(0.8, 0.84, 0.9),
+    borderWidth: 1,
+  });
+
+  const assinaturas = (doc.assinaturasConselho || []).slice().sort(
+    (a, b) => a.membro_ordem - b.membro_ordem || a.assinado_em.localeCompare(b.assinado_em),
+  );
+
+  page.drawText(`Igreja: ${doc.igreja_nome}`, {
+    x: margin + 12,
+    y: infoBoxTop - 20,
+    size: 10.5,
+    font: fontBold,
+    color: rgb(0.12, 0.14, 0.18),
+  });
+  page.drawText(`Formulario: ${doc.tipo_formulario}`, {
+    x: margin + 12,
+    y: infoBoxTop - 38,
+    size: 9.5,
+    font: fontRegular,
+    color: rgb(0.25, 0.28, 0.34),
+  });
+  page.drawText(
+    `Mes de referencia: ${doc.mes_referencia || "-"}   |   Protocolo: ${doc.protocolo || "-"}   |   Assinaturas: ${assinaturas.length}/3`,
+    {
+      x: margin + 12,
+      y: infoBoxTop - 56,
+      size: 9.5,
+      font: fontRegular,
+      color: rgb(0.25, 0.28, 0.34),
+    },
+  );
+
+  // 3 quadros de assinatura na parte de trás
+  const cardsStartTop = infoBoxTop - infoBoxH - 26;
+  const cardGap = 18;
+  const cardH = 185;
+
+  for (let slot = 1; slot <= 3; slot++) {
+    const ass = assinaturas.find((a) => a.membro_ordem === slot) || assinaturas[slot - 1];
+    const cardBottom = cardsStartTop - slot * cardH - (slot - 1) * cardGap;
+
+    page.drawRectangle({
+      x: margin,
+      y: cardBottom,
+      width: contentW,
+      height: cardH,
+      color: rgb(1, 1, 1),
+      borderColor: ass ? rgb(0.55, 0.72, 0.6) : rgb(0.82, 0.84, 0.88),
+      borderWidth: 1,
+    });
+
+    page.drawText(`${slot}o Membro do Conselho Fiscal`, {
+      x: margin + 14,
+      y: cardBottom + cardH - 20,
+      size: 10,
+      font: fontBold,
+      color: rgb(0.11, 0.21, 0.36),
+    });
+
+    const lineY = cardBottom + 44;
+    page.drawLine({
+      start: { x: margin + 40, y: lineY },
+      end: { x: margin + contentW - 40, y: lineY },
+      thickness: 0.9,
+      color: rgb(0.35, 0.38, 0.45),
+    });
+
+    if (ass) {
+      try {
+        const res = await fetch(ass.assinatura_url);
+        if (res.ok) {
+          const bytes = new Uint8Array(await res.arrayBuffer());
+          let sigImg;
+          try {
+            sigImg = await mergedPdf.embedPng(bytes);
+          } catch {
+            sigImg = await mergedPdf.embedJpg(bytes);
+          }
+          const maxSigW = contentW - 120;
+          const maxSigH = 92;
+          const scale = Math.min(maxSigW / sigImg.width, maxSigH / sigImg.height, 1);
+          const drawW = sigImg.width * scale;
+          const drawH = sigImg.height * scale;
+          page.drawImage(sigImg, {
+            x: (pageW - drawW) / 2,
+            y: lineY + 6,
+            width: drawW,
+            height: drawH,
+          });
+        }
+      } catch (err) {
+        console.warn("Não foi possível embutir imagem da assinatura no PDF:", err);
+      }
+
+      const dataFmt = new Date(ass.assinado_em).toLocaleString("pt-BR");
+      page.drawText(ass.membro_nome, {
+        x: margin + 40,
+        y: cardBottom + 27,
+        size: 10,
+        font: fontBold,
+        color: rgb(0.12, 0.14, 0.18),
+      });
+      page.drawText(`Assinado digitalmente em ${dataFmt}`, {
+        x: margin + 40,
+        y: cardBottom + 13,
+        size: 8.5,
+        font: fontRegular,
+        color: rgb(0.38, 0.42, 0.48),
+      });
+    } else {
+      page.drawText("Aguardando assinatura do Conselho Fiscal", {
+        x: margin + 40,
+        y: lineY + 26,
+        size: 9.5,
+        font: fontRegular,
+        color: rgb(0.55, 0.58, 0.64),
+      });
+      page.drawText("Sem assinatura registrada", {
+        x: margin + 40,
+        y: cardBottom + 24,
+        size: 9,
+        font: fontRegular,
+        color: rgb(0.55, 0.58, 0.64),
+      });
+    }
+  }
+
+  page.drawText(
+    `Documento gerado para impressao pela Administracao em ${new Date().toLocaleString("pt-BR")}`,
+    {
+      x: margin,
+      y: 22,
+      size: 8,
+      font: fontRegular,
+      color: rgb(0.5, 0.52, 0.58),
+    },
+  );
 }
 
 /**
