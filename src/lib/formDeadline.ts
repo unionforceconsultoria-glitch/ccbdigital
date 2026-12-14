@@ -55,6 +55,20 @@ export function isFormulario148(tipoFormulario: string): boolean {
   return /(?:^|\b)14\.8(?:\b|$)/.test(tipoFormulario.trim());
 }
 
+/**
+ * Até o dia 10 (horário de Brasília), retorna o mês anterior (YYYY-MM).
+ * Após o dia 10 (a partir do dia 11), retorna o mês atual (YYYY-MM).
+ */
+export function getDefaultReferenceMonth(now: Date = new Date()): string {
+  const { year, month, day } = getBrazilDateParts(now);
+  if (day <= LIMITE_BLOQUEIO_DIA) {
+    const prevYear = month === 1 ? year - 1 : year;
+    const prevMonth = month === 1 ? 12 : month - 1;
+    return `${prevYear}-${pad2(prevMonth)}`;
+  }
+  return `${year}-${pad2(month)}`;
+}
+
 export function getDeadlineDatesForMonth(mesReferencia: string): {
   refYear: number;
   refMonth: number;
@@ -81,26 +95,16 @@ export function getDeadlineDatesForMonth(mesReferencia: string): {
   };
 }
 
-export function evaluateForm148Deadline(
+export function evaluateFormDeadline(
   tipoFormulario: string,
   mesReferencia: string,
   now: Date = new Date(),
 ): FormDeadlineStatus {
-  if (!isFormulario148(tipoFormulario)) {
-    return {
-      is148: false,
-      blocked: false,
-      inGracePeriod: false,
-      cutoffDateLabel: "",
-      recommendedDateLabel: "",
-      message: "",
-    };
-  }
-
+  const is148 = isFormulario148(tipoFormulario);
   const dates = getDeadlineDatesForMonth(mesReferencia);
   if (!dates) {
     return {
-      is148: true,
+      is148,
       blocked: false,
       inGracePeriod: false,
       cutoffDateLabel: "",
@@ -114,31 +118,34 @@ export function evaluateForm148Deadline(
   const idealKey = dates.dueYear * 10000 + dates.dueMonth * 100 + PRAZO_RECOMENDADO_DIA;
   const cutoffKey = dates.dueYear * 10000 + dates.dueMonth * 100 + LIMITE_BLOQUEIO_DIA;
   const refLabel = `${pad2(dates.refMonth)}/${dates.refYear}`;
+  const nomeForm = tipoFormulario.trim();
 
   if (todayKey > cutoffKey) {
     return {
-      is148: true,
+      is148,
       blocked: true,
       inGracePeriod: false,
       cutoffDateLabel: dates.cutoffDateLabel,
       recommendedDateLabel: dates.recommendedDateLabel,
-      message: `Envio bloqueado: o formulário 14.8 referente a ${refLabel} está atrasado. O prazo de envio era até o dia ${PRAZO_RECOMENDADO_DIA} (${dates.recommendedDateLabel}), com bloqueio automático após o dia ${LIMITE_BLOQUEIO_DIA} (${dates.cutoffDateLabel}).`,
+      message: nomeForm
+        ? `Envio bloqueado: o formulário ${nomeForm} referente a ${refLabel} está atrasado. O prazo de envio era até o dia ${PRAZO_RECOMENDADO_DIA} (${dates.recommendedDateLabel}), com bloqueio automático após o dia ${LIMITE_BLOQUEIO_DIA} (${dates.cutoffDateLabel}).`
+        : `Envio bloqueado: o prazo para envio dos formulários referentes a ${refLabel} já encerrou. O envio era até o dia ${PRAZO_RECOMENDADO_DIA} (${dates.recommendedDateLabel}), com bloqueio automático após o dia ${LIMITE_BLOQUEIO_DIA} (${dates.cutoffDateLabel}).`,
     };
   }
 
   if (todayKey > idealKey) {
     return {
-      is148: true,
+      is148,
       blocked: false,
       inGracePeriod: true,
       cutoffDateLabel: dates.cutoffDateLabel,
       recommendedDateLabel: dates.recommendedDateLabel,
-      message: `Atenção: o prazo ideal para envio do formulário 14.8 (${refLabel}) era até o dia ${PRAZO_RECOMENDADO_DIA} (${dates.recommendedDateLabel}). Você ainda pode enviar até o dia ${LIMITE_BLOQUEIO_DIA} (${dates.cutoffDateLabel}); após essa data o envio atrasado será bloqueado.`,
+      message: `Atenção: o prazo ideal para envio dos formulários de ${refLabel} era até o dia ${PRAZO_RECOMENDADO_DIA} (${dates.recommendedDateLabel}). Você ainda pode enviar até o dia ${LIMITE_BLOQUEIO_DIA} (${dates.cutoffDateLabel}); após essa data o envio atrasado será bloqueado.`,
     };
   }
 
   return {
-    is148: true,
+    is148,
     blocked: false,
     inGracePeriod: false,
     cutoffDateLabel: dates.cutoffDateLabel,
@@ -147,6 +154,8 @@ export function evaluateForm148Deadline(
   };
 }
 
+export const evaluateForm148Deadline = evaluateFormDeadline;
+
 export function getOpeningNoticeStatus(now: Date = new Date()): OpeningNoticeStatus {
   const { day } = getBrazilDateParts(now);
 
@@ -154,7 +163,7 @@ export function getOpeningNoticeStatus(now: Date = new Date()): OpeningNoticeSta
     return {
       severity: "info",
       title: "Prazo regular em aberto",
-      description: `Hoje é dia ${pad2(day)}. Os formulários devem ser enviados até o dia ${PRAZO_RECOMENDADO_DIA} de cada mês.`,
+      description: `Hoje é dia ${pad2(day)}. Todos os formulários devem ser enviados até o dia ${PRAZO_RECOMENDADO_DIA} de cada mês.`,
     };
   }
 
@@ -162,13 +171,13 @@ export function getOpeningNoticeStatus(now: Date = new Date()): OpeningNoticeSta
     return {
       severity: "warning",
       title: "Atenção ao prazo final",
-      description: `Hoje é dia ${pad2(day)}. O prazo ideal até o dia ${PRAZO_RECOMENDADO_DIA} já passou; o formulário 14.8 do mês anterior será bloqueado após o dia ${LIMITE_BLOQUEIO_DIA}.`,
+      description: `Hoje é dia ${pad2(day)}. O prazo ideal até o dia ${PRAZO_RECOMENDADO_DIA} já passou; todos os formulários do mês anterior serão bloqueados automaticamente após o dia ${LIMITE_BLOQUEIO_DIA}.`,
     };
   }
 
   return {
     severity: "blocked",
-    title: "Bloqueio ativo para 14.8 atrasado",
-    description: `Hoje é dia ${pad2(day)}. Envios atrasados do formulário 14.8 estão bloqueados após o dia ${LIMITE_BLOQUEIO_DIA}.`,
+    title: "Bloqueio ativo para formulários atrasados",
+    description: `Hoje é dia ${pad2(day)}. O envio em atraso de todos os formulários do mês anterior está bloqueado após o dia ${LIMITE_BLOQUEIO_DIA}. O mês de referência já está atualizado para o mês atual.`,
   };
 }

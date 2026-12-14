@@ -12,7 +12,13 @@ import PrazoAvisoModal from "@/components/PrazoAvisoModal";
 import DocumentScanner from "@/components/DocumentScanner";
 import InventoryModule from "@/components/inventory/InventoryModule";
 import { convertImageToScannedPdf } from "@/lib/scanToPdf";
-import { evaluateForm148Deadline, getOpeningNoticeStatus, LIMITE_BLOQUEIO_DIA, PRAZO_RECOMENDADO_DIA } from "@/lib/formDeadline";
+import {
+  evaluateFormDeadline,
+  getDefaultReferenceMonth,
+  getOpeningNoticeStatus,
+  LIMITE_BLOQUEIO_DIA,
+  PRAZO_RECOMENDADO_DIA,
+} from "@/lib/formDeadline";
 
 // Garante um nome de arquivo válido em qualquer plataforma (iOS às vezes envia "image.heic" ou sem nome)
 const nomeJpeg = (original: string) => {
@@ -125,9 +131,7 @@ const meses = [
 
 const UserArea: React.FC = () => {
   const navigate = useNavigate();
-  const defaultDate = new Date();
-  defaultDate.setMonth(defaultDate.getMonth() - 1);
-  const defaultMonth = `${defaultDate.getFullYear()}-${String(defaultDate.getMonth() + 1).padStart(2, "0")}`;
+  const defaultMonth = getDefaultReferenceMonth();
 
   const [igrejaId, setIgrejaId] = useState("");
   const [tipoFormulario, setTipoFormulario] = useState("");
@@ -154,7 +158,7 @@ const UserArea: React.FC = () => {
   const { data: documentosAdmin = [] } = useDocumentosAdmin();
   const { data: igrejas = [] } = useIgrejas();
   const addEnvio = useAddEnvio();
-  const deadlineStatus = evaluateForm148Deadline(tipoFormulario, mesReferencia);
+  const deadlineStatus = evaluateFormDeadline(tipoFormulario, mesReferencia);
   const openingNotice = getOpeningNoticeStatus();
 
   const formatarMes = (mes: string) => {
@@ -240,7 +244,7 @@ const UserArea: React.FC = () => {
     e.preventDefault();
     setError("");
 
-    const currentDeadline = evaluateForm148Deadline(tipoFormulario, mesReferencia);
+    const currentDeadline = evaluateFormDeadline(tipoFormulario, mesReferencia);
     if (currentDeadline.blocked) {
       setError(currentDeadline.message);
       return;
@@ -405,10 +409,10 @@ const UserArea: React.FC = () => {
           />
           <div className="text-xs sm:text-sm space-y-1">
             <p className="font-bold">
-              Os formulários devem ser enviados até o dia {PRAZO_RECOMENDADO_DIA} de cada mês.
+              Todos os formulários devem ser enviados até o dia {PRAZO_RECOMENDADO_DIA} de cada mês.
             </p>
             <p className="opacity-90">
-              Após o dia {LIMITE_BLOQUEIO_DIA}, o envio em atraso do formulário 14.8 (Movimento mensal de bens) fica bloqueado no sistema.
+              Após o dia {LIMITE_BLOQUEIO_DIA}, o envio em atraso de todos os formulários do mês anterior fica bloqueado no sistema.
             </p>
           </div>
         </div>
@@ -519,6 +523,18 @@ const UserArea: React.FC = () => {
                   onChange={(e) => setMesReferencia(e.target.value)}
                   className="w-full touch-target px-4 rounded-xl bg-secondary border-0 border-b-2 border-transparent focus:border-primary focus:outline-none text-base transition-colors"
                 />
+                {deadlineStatus.blocked && (
+                  <div className="mt-2 rounded-xl border border-destructive/40 bg-destructive/10 p-3 flex items-start gap-2.5 text-destructive text-xs sm:text-sm font-medium">
+                    <Lock className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{deadlineStatus.message}</span>
+                  </div>
+                )}
+                {deadlineStatus.inGracePeriod && (
+                  <div className="mt-2 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 p-3 flex items-start gap-2.5 text-amber-950 dark:text-amber-100 text-xs sm:text-sm font-medium">
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                    <span>{deadlineStatus.message}</span>
+                  </div>
+                )}
               </div>
 
               {/* Tipo de Formulário */}
@@ -541,18 +557,6 @@ const UserArea: React.FC = () => {
                   </select>
                   <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground pointer-events-none" />
                 </div>
-                {deadlineStatus.blocked && (
-                  <div className="mt-2 rounded-xl border border-destructive/40 bg-destructive/10 p-3 flex items-start gap-2.5 text-destructive text-xs sm:text-sm font-medium">
-                    <Lock className="w-4 h-4 shrink-0 mt-0.5" />
-                    <span>{deadlineStatus.message}</span>
-                  </div>
-                )}
-                {deadlineStatus.inGracePeriod && (
-                  <div className="mt-2 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 p-3 flex items-start gap-2.5 text-amber-950 dark:text-amber-100 text-xs sm:text-sm font-medium">
-                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
-                    <span>{deadlineStatus.message}</span>
-                  </div>
-                )}
               </div>
 
               {/* Nome do Responsável */}
@@ -732,7 +736,7 @@ const UserArea: React.FC = () => {
                 {deadlineStatus.blocked ? (
                   <>
                     <Lock className="w-5 h-5" />
-                    ENVIO BLOQUEADO (14.8 ATRASADO)
+                    ENVIO BLOQUEADO (PRAZO ENCERRADO)
                   </>
                 ) : isUploading ? (
                   <>

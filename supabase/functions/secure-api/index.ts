@@ -220,8 +220,7 @@ function getBrazilDateParts(now = new Date()) {
   };
 }
 
-function assertForm148NotLate(tipoFormulario: string, mesReferencia: string, now = new Date()) {
-  if (!/(?:^|\b)14\.8(?:\b|$)/.test(tipoFormulario.trim())) return;
+function assertFormNotLate(tipoFormulario: string, mesReferencia: string, now = new Date()) {
   const match = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(mesReferencia);
   if (!match) return;
   const refYear = Number(match[1]);
@@ -233,8 +232,9 @@ function assertForm148NotLate(tipoFormulario: string, mesReferencia: string, now
   const cutoffKey = dueYear * 10000 + dueMonth * 100 + LIMITE_BLOQUEIO_DIA;
   if (todayKey > cutoffKey) {
     const pad2 = (n: number) => String(n).padStart(2, "0");
+    const nomeForm = tipoFormulario.trim() || "selecionado";
     throw new HttpError(
-      `Envio bloqueado: o formulário 14.8 referente a ${pad2(refMonth)}/${refYear} está em atraso (prazo até o dia ${PRAZO_RECOMENDADO_DIA} e bloqueio após o dia ${LIMITE_BLOQUEIO_DIA}/${pad2(dueMonth)}/${dueYear}).`,
+      `Envio bloqueado: o formulário ${nomeForm} referente a ${pad2(refMonth)}/${refYear} está em atraso (prazo até o dia ${PRAZO_RECOMENDADO_DIA} e bloqueio após o dia ${LIMITE_BLOQUEIO_DIA}/${pad2(dueMonth)}/${dueYear}).`,
       403,
     );
   }
@@ -242,7 +242,7 @@ function assertForm148NotLate(tipoFormulario: string, mesReferencia: string, now
 
 async function createEnvio(input: Record<string, unknown>) {
   const row = validEnvio(input);
-  assertForm148NotLate(row.tipo_formulario, row.mes_referencia);
+  assertFormNotLate(row.tipo_formulario, row.mes_referencia);
   const { data, error } = await db.from("envios").insert(row).select().single();
   if (error) throw new HttpError("Não foi possível registrar o envio.", 500);
   return data;

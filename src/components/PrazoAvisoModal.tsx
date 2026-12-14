@@ -72,11 +72,11 @@ const PrazoAvisoModal: React.FC<Props> = ({ open, onClose }) => {
             <div className="p-5 space-y-3.5 text-sm">
               <div className="bg-secondary/80 rounded-xl p-4 space-y-2 border border-border">
                 <p className="font-bold text-foreground text-base leading-snug">
-                  Os formulários devem ser enviados até o dia {PRAZO_RECOMENDADO_DIA} de cada mês.
+                  Todos os formulários devem ser enviados até o dia {PRAZO_RECOMENDADO_DIA} de cada mês.
                 </p>
                 <p className="text-muted-foreground leading-relaxed">
-                  Após o dia <span className="font-bold text-foreground">{LIMITE_BLOQUEIO_DIA}</span>, o sistema ficará bloqueado automaticamente para envios atrasados do formulário{" "}
-                  <span className="font-bold text-foreground">14.8 (Movimento mensal de bens)</span>.
+                  Após o dia <span className="font-bold text-foreground">{LIMITE_BLOQUEIO_DIA}</span>, o sistema fica bloqueado automaticamente para envios em atraso de{" "}
+                  <span className="font-bold text-foreground">todos os formulários</span> do mês anterior.
                 </p>
               </div>
 
@@ -89,7 +89,7 @@ const PrazoAvisoModal: React.FC<Props> = ({ open, onClose }) => {
               </div>
 
               <p className="text-xs text-muted-foreground">
-                Os demais formulários (14.1 a 14.7 e 14.9) continuam disponíveis normalmente.
+                Até o dia {LIMITE_BLOQUEIO_DIA}, o mês de referência exibe o mês anterior; após o dia {LIMITE_BLOQUEIO_DIA}, passa automaticamente para o mês atual.
               </p>
             </div>
 
