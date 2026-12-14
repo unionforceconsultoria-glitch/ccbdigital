@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { callSecureApi } from "@/lib/secureApi";
 import { uploadProtectedFile } from "@/lib/secureUpload";
+import { digitizeSignatureImage } from "@/lib/signatureDigitizer";
 import type { Envio } from "@/lib/storage";
 
 export const TOTAL_CONSELHO_MEMBROS = 3;
@@ -29,65 +30,21 @@ export interface ConselhoAssinatura {
 
 /**
  * Converte a foto/imagem de assinatura enviada em PNG limpo com fundo transparente
+ * (estimativa adaptativa de iluminação + recorte automático do traço)
  * para sair nítida na parte de trás do formulário impresso.
  */
 export async function normalizeSignatureImage(file: File | Blob): Promise<File> {
   try {
-    const url = URL.createObjectURL(file);
-    try {
-      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-        const el = new window.Image();
-        const timer = setTimeout(() => reject(new Error("timeout")), 15000);
-        el.onload = () => {
-          clearTimeout(timer);
-          resolve(el);
-        };
-        el.onerror = () => {
-          clearTimeout(timer);
-          reject(new Error("decode"));
-        };
-        el.src = url;
-      });
-
-      const maxW = 800;
-      const maxH = 320;
-      let w = img.naturalWidth || img.width;
-      let h = img.naturalHeight || img.height;
-      if (!w || !h) throw new Error("empty");
-      const scale = Math.min(1, maxW / w, maxH / h);
-      w = Math.max(1, Math.round(w * scale));
-      h = Math.max(1, Math.round(h * scale));
-
-      const canvas = document.createElement("canvas");
-      canvas.width = w;
-      canvas.height = h;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) throw new Error("ctx");
-      ctx.drawImage(img, 0, 0, w, h);
-
-      const imageData = ctx.getImageData(0, 0, w, h);
-      const d = imageData.data;
-      for (let i = 0; i < d.length; i += 4) {
-        const a = d[i + 3];
-        if (a < 20) {
-          d[i + 3] = 0;
-          continue;
-        }
-        const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-        if (lum >= 225) {
-          d[i + 3] = 0;
-        }
-      }
-      ctx.putImageData(imageData, 0, 0);
-
-      const blob = await new Promise<Blob | null>((resolve) =>
-        canvas.toBlob((b) => resolve(b), "image/png"),
-      );
-      if (blob && blob.size > 0) {
-        return new File([blob], "assinatura.png", { type: "image/png" });
-      }
-    } finally {
-      URL.revokeObjectURL(url);
+    const result = await digitizeSignatureImage(file, {
+      sensitivity: 55,
+      inkColor: "black",
+      strokeWeight: "normal",
+      forceReprocess: false,
+      maxWidth: 900,
+      maxHeight: 340,
+    });
+    if (result.hasInk && result.file.size > 0) {
+      return result.file;
     }
   } catch {
     // Fallback para arquivo original se a conversão em canvas falhar

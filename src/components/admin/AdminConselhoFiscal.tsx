@@ -11,8 +11,11 @@ import {
   Loader2,
   UserCheck,
   Wand2,
+  Sparkles,
+  PenTool,
 } from "lucide-react";
 import { toast } from "sonner";
+import SignatureDigitizerModal from "@/components/SignatureDigitizerModal";
 import {
   useConselhoMembros,
   useUpsertConselhoMembro,
@@ -36,6 +39,9 @@ const AdminConselhoFiscal: React.FC = () => {
   const [signatureFile, setSignatureFile] = useState<File | null>(null);
   const [signaturePreview, setSignaturePreview] = useState<string | null>(null);
   const [creatingTestBatch, setCreatingTestBatch] = useState(false);
+  const [digitizerOpen, setDigitizerOpen] = useState(false);
+  const [digitizerSource, setDigitizerSource] = useState<File | string | null>(null);
+  const [digitizerTab, setDigitizerTab] = useState<"photo" | "draw">("photo");
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -73,8 +79,28 @@ const AdminConselhoFiscal: React.FC = () => {
       toast.error("Selecione uma imagem PNG, JPG ou WEBP da assinatura.");
       return;
     }
+    setDigitizerSource(file);
+    setDigitizerTab("photo");
+    setDigitizerOpen(true);
+  };
+
+  const handleOpenDrawSignature = () => {
+    setDigitizerSource(null);
+    setDigitizerTab("draw");
+    setDigitizerOpen(true);
+  };
+
+  const handleRedigitizeCurrent = () => {
+    if (!signatureFile && !signaturePreview) return;
+    setDigitizerSource(signatureFile || signaturePreview);
+    setDigitizerTab("photo");
+    setDigitizerOpen(true);
+  };
+
+  const handleDigitizedConfirm = ({ file, previewUrl }: { file: File; previewUrl: string }) => {
     setSignatureFile(file);
-    setSignaturePreview(URL.createObjectURL(file));
+    setSignaturePreview(previewUrl);
+    toast.success("Assinatura digitalizada! Clique em salvar para confirmar.");
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -92,21 +118,25 @@ const AdminConselhoFiscal: React.FC = () => {
       return;
     }
 
+    const resolvedOrdem = editingId
+      ? ordem
+      : ([1, 2, 3].find((o) => !membros.some((m) => m.ordem === o)) ?? 1);
+
     try {
       await upsertMembro.mutateAsync({
         id: editingId || undefined,
         nome: nome.trim(),
         username: username.trim().toLowerCase(),
         password: password.trim() || undefined,
-        ordem,
+        ordem: resolvedOrdem,
         assinatura_url: editingId ? assinaturaUrl : undefined,
         ativo,
         signatureFile,
       });
       toast.success(
         editingId
-          ? "Membro do Conselho Fiscal atualizado!"
-          : "Membro do Conselho Fiscal cadastrado!",
+          ? "Membro do Conselho atualizado!"
+          : "Membro do Conselho cadastrado!",
       );
       resetForm();
     } catch (err: any) {
@@ -202,34 +232,17 @@ const AdminConselhoFiscal: React.FC = () => {
             {editingId ? "Editar Membro" : "Cadastrar Membro"}
           </p>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <div className="sm:col-span-2">
-              <label className="text-xs font-semibold text-muted-foreground block mb-1">
-                Nome completo
-              </label>
-              <input
-                type="text"
-                value={nome}
-                onChange={(e) => setNome(e.target.value)}
-                placeholder="Ex.: Conselheiro Teste 1"
-                className="w-full touch-target px-3 rounded-xl bg-background border border-input text-sm"
-              />
-            </div>
-
-            <div>
-              <label className="text-xs font-semibold text-muted-foreground block mb-1">
-                Posição na Assinatura
-              </label>
-              <select
-                value={ordem}
-                onChange={(e) => setOrdem(Number(e.target.value))}
-                className="w-full touch-target px-3 rounded-xl bg-background border border-input text-sm"
-              >
-                <option value={1}>1º Membro</option>
-                <option value={2}>2º Membro</option>
-                <option value={3}>3º Membro</option>
-              </select>
-            </div>
+          <div>
+            <label className="text-xs font-semibold text-muted-foreground block mb-1">
+              Nome completo
+            </label>
+            <input
+              type="text"
+              value={nome}
+              onChange={(e) => setNome(e.target.value)}
+              placeholder="Ex.: Nome do membro do Conselho"
+              className="w-full touch-target px-3 rounded-xl bg-background border border-input text-sm"
+            />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -262,16 +275,24 @@ const AdminConselhoFiscal: React.FC = () => {
 
           <div>
             <label className="text-xs font-semibold text-muted-foreground block mb-1">
-              Upload da Assinatura (PNG, JPG ou WEBP)
+              Assinatura Digitalizada (somente traço, sem fundo de foto)
             </label>
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 className="px-3.5 py-2.5 rounded-xl bg-background border border-input hover:bg-muted text-xs font-bold flex items-center gap-2 transition-colors"
               >
                 <Upload className="w-4 h-4 text-primary" />
-                {signaturePreview ? "Trocar imagem da assinatura" : "Enviar imagem da assinatura"}
+                {signaturePreview ? "Enviar nova foto" : "Enviar foto e digitalizar"}
+              </button>
+              <button
+                type="button"
+                onClick={handleOpenDrawSignature}
+                className="px-3.5 py-2.5 rounded-xl bg-background border border-input hover:bg-muted text-xs font-bold flex items-center gap-2 transition-colors"
+              >
+                <PenTool className="w-4 h-4 text-primary" />
+                Assinar na tela
               </button>
               <input
                 ref={fileInputRef}
@@ -282,17 +303,26 @@ const AdminConselhoFiscal: React.FC = () => {
               />
 
               {signaturePreview && (
-                <div className="bg-white border border-border rounded-xl px-3 py-1.5 flex items-center gap-2">
+                <div className="bg-white border border-border rounded-xl px-3 py-1.5 flex items-center gap-2.5">
                   <img
                     src={signaturePreview}
-                    alt="Prévia da assinatura"
+                    alt="Prévia da assinatura digitalizada"
                     className="h-10 max-w-[160px] object-contain"
                   />
+                  <button
+                    type="button"
+                    onClick={handleRedigitizeCurrent}
+                    className="px-2 py-1 rounded-lg bg-primary/10 hover:bg-primary/20 text-primary text-[11px] font-bold flex items-center gap-1"
+                    title="Recortar e remover fundo da assinatura"
+                  >
+                    <Sparkles className="w-3 h-3" />
+                    Digitalizar
+                  </button>
                 </div>
               )}
             </div>
             <p className="text-[11px] text-muted-foreground mt-1">
-              Se não enviar agora, o próprio conselheiro poderá fazer upload após entrar com a senha.
+              Ao enviar uma foto, você poderá recortar apenas a assinatura e remover o fundo automaticamente. Se preferir, o próprio membro pode digitalizar após entrar.
             </p>
           </div>
 
@@ -359,8 +389,8 @@ const AdminConselhoFiscal: React.FC = () => {
               className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-secondary/70 rounded-xl p-3 border border-border"
             >
               <div className="flex items-start gap-3 min-w-0">
-                <span className="w-7 h-7 rounded-full bg-primary text-primary-foreground text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
-                  {m.ordem}º
+                <span className="w-8 h-8 rounded-full bg-primary/15 text-primary flex items-center justify-center shrink-0 mt-0.5">
+                  <UserCheck className="w-4 h-4" />
                 </span>
                 <div className="min-w-0">
                   <p className="text-sm font-bold text-foreground truncate">
@@ -370,6 +400,9 @@ const AdminConselhoFiscal: React.FC = () => {
                         Inativo
                       </span>
                     )}
+                  </p>
+                  <p className="text-[11px] font-semibold text-primary">
+                    Membro do Conselho
                   </p>
                   <p className="text-xs text-muted-foreground">
                     Usuário: <span className="font-mono font-semibold text-foreground">{m.username}</span>
@@ -413,6 +446,13 @@ const AdminConselhoFiscal: React.FC = () => {
           ))}
         </div>
       </div>
+      <SignatureDigitizerModal
+        open={digitizerOpen}
+        onOpenChange={setDigitizerOpen}
+        initialSource={digitizerSource}
+        initialTab={digitizerTab}
+        onConfirm={handleDigitizedConfirm}
+      />
     </div>
   );
 };

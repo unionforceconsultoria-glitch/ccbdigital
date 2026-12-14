@@ -12,8 +12,11 @@ import {
   Loader2,
   AlertTriangle,
   Building2,
+  Sparkles,
+  PenTool,
 } from "lucide-react";
 import { toast } from "sonner";
+import SignatureDigitizerModal from "@/components/SignatureDigitizerModal";
 import { useAuth } from "@/context/AuthContext";
 import {
   useConselhoEnvios,
@@ -51,6 +54,9 @@ const ConselhoArea: React.FC = () => {
   const [mesSelecionado, setMesSelecionado] = useState(getMesAnterior());
   const [filtroStatus, setFiltroStatus] = useState<"todos" | "pendentes" | "assinados">("todos");
   const [signingId, setSigningId] = useState<string | null>(null);
+  const [digitizerOpen, setDigitizerOpen] = useState(false);
+  const [digitizerSource, setDigitizerSource] = useState<File | string | null>(null);
+  const [digitizerTab, setDigitizerTab] = useState<"photo" | "draw">("photo");
   const sigInputRef = useRef<HTMLInputElement>(null);
 
   const { data, isLoading, error } = useConselhoEnvios(mesSelecionado);
@@ -95,7 +101,7 @@ const ConselhoArea: React.FC = () => {
     });
   }, [envios, assinaturasMap, conselhoMembro, filtroStatus]);
 
-  const handleUploadSignature = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleUploadSignature = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
@@ -103,10 +109,29 @@ const ConselhoArea: React.FC = () => {
       toast.error("Envie uma imagem PNG, JPG ou WEBP.");
       return;
     }
+    setDigitizerSource(file);
+    setDigitizerTab("photo");
+    setDigitizerOpen(true);
+  };
+
+  const handleOpenDrawSignature = () => {
+    setDigitizerSource(null);
+    setDigitizerTab("draw");
+    setDigitizerOpen(true);
+  };
+
+  const handleRedigitizeCurrent = () => {
+    if (!conselhoMembro?.assinatura_url) return;
+    setDigitizerSource(conselhoMembro.assinatura_url);
+    setDigitizerTab("photo");
+    setDigitizerOpen(true);
+  };
+
+  const handleDigitizedConfirm = async ({ file }: { file: File; previewUrl: string }) => {
     try {
       const updated = await atualizarAssinatura.mutateAsync(file);
       setConselhoMembro(updated);
-      toast.success("Sua assinatura foi atualizada com sucesso!");
+      toast.success("Sua assinatura digitalizada foi salva com sucesso!");
     } catch (err: any) {
       toast.error(err?.message || "Erro ao enviar assinatura.");
     }
@@ -143,7 +168,7 @@ const ConselhoArea: React.FC = () => {
           </h1>
           <p className="text-primary-foreground/80 text-xs sm:text-sm truncate">
             {conselhoMembro
-              ? `${conselhoMembro.ordem}º Membro · ${conselhoMembro.nome}`
+              ? `Membro do Conselho · ${conselhoMembro.nome}`
               : "Patrimônio CCB Digital · v3.5"}
           </p>
         </div>
@@ -165,25 +190,36 @@ const ConselhoArea: React.FC = () => {
             <div>
               <h2 className="font-bold text-primary flex items-center gap-2 text-base">
                 <FileSignature className="w-5 h-5" />
-                Minha Assinatura Digital
+                Minha Assinatura Digitalizada
               </h2>
               <p className="text-xs text-muted-foreground">
-                Essa assinatura será aplicada na parte de trás dos formulários 14.8 que você assinar.
+                Apenas o traço da assinatura (sem fundo de foto) será aplicado no verso dos formulários 14.8.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => sigInputRef.current?.click()}
-              disabled={atualizarAssinatura.isPending}
-              className="px-3.5 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-bold flex items-center gap-2 hover:brightness-110 disabled:opacity-60"
-            >
-              {atualizarAssinatura.isPending ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Upload className="w-4 h-4" />
-              )}
-              {conselhoMembro?.assinatura_url ? "Alterar Assinatura" : "Enviar Assinatura"}
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => sigInputRef.current?.click()}
+                disabled={atualizarAssinatura.isPending}
+                className="px-3.5 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-bold flex items-center gap-2 hover:brightness-110 disabled:opacity-60"
+              >
+                {atualizarAssinatura.isPending ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Upload className="w-4 h-4" />
+                )}
+                {conselhoMembro?.assinatura_url ? "Digitalizar Nova Foto" : "Digitalizar Foto"}
+              </button>
+              <button
+                type="button"
+                onClick={handleOpenDrawSignature}
+                disabled={atualizarAssinatura.isPending}
+                className="px-3.5 py-2 rounded-xl bg-secondary hover:bg-muted text-foreground text-xs font-bold flex items-center gap-2 disabled:opacity-60"
+              >
+                <PenTool className="w-4 h-4 text-primary" />
+                Assinar na Tela
+              </button>
+            </div>
             <input
               ref={sigInputRef}
               type="file"
@@ -194,21 +230,32 @@ const ConselhoArea: React.FC = () => {
           </div>
 
           {conselhoMembro?.assinatura_url ? (
-            <div className="bg-white border border-border rounded-xl p-3 flex items-center justify-between gap-3">
+            <div className="bg-white border border-border rounded-xl p-3 flex flex-wrap items-center justify-between gap-3">
               <img
                 src={conselhoMembro.assinatura_url}
-                alt="Minha assinatura"
+                alt="Minha assinatura digitalizada"
                 className="h-14 max-w-[240px] object-contain"
               />
-              <span className="text-xs font-bold text-green-700 bg-green-100 px-2.5 py-1 rounded-full shrink-0">
-                Assinatura pronta ✓
-              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleRedigitizeCurrent}
+                  disabled={atualizarAssinatura.isPending}
+                  className="text-xs font-bold text-primary bg-primary/10 hover:bg-primary/20 px-2.5 py-1 rounded-full flex items-center gap-1 transition-colors"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  Recortar / Limpar
+                </button>
+                <span className="text-xs font-bold text-green-700 bg-green-100 px-2.5 py-1 rounded-full">
+                  Assinatura pronta ✓
+                </span>
+              </div>
             </div>
           ) : (
             <div className="rounded-xl border border-amber-300 bg-amber-50 dark:bg-amber-950/30 dark:border-amber-800 p-3 flex items-start gap-2.5 text-xs text-amber-950 dark:text-amber-100">
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
               <span>
-                Você ainda não tem assinatura cadastrada. Clique em <strong>Enviar Assinatura</strong> para subir uma foto ou imagem da sua assinatura antes de assinar os formulários.
+                Você ainda não tem assinatura cadastrada. Clique em <strong>Digitalizar Foto</strong> (para recortar e remover o fundo automaticamente) ou <strong>Assinar na Tela</strong> antes de assinar os formulários.
               </span>
             </div>
           )}
@@ -363,11 +410,11 @@ const ConselhoArea: React.FC = () => {
 
                 {/* Progresso das 3 assinaturas */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  {[1, 2, 3].map((slot) => {
-                    const ass = list.find((a) => a.membro_ordem === slot) || list[slot - 1];
+                  {[0, 1, 2].map((idx) => {
+                    const ass = list[idx];
                     return (
                       <div
-                        key={slot}
+                        key={idx}
                         className={`rounded-xl p-2 border text-xs flex items-center gap-2 ${
                           ass
                             ? "bg-green-50/70 dark:bg-green-950/20 border-green-200 dark:border-green-900"
@@ -381,7 +428,7 @@ const ConselhoArea: React.FC = () => {
                         )}
                         <div className="min-w-0">
                           <p className="font-semibold text-foreground truncate">
-                            {ass ? ass.membro_nome : `${slot}º Membro`}
+                            {ass ? ass.membro_nome : "Membro do Conselho"}
                           </p>
                           <p className="text-[10px] text-muted-foreground">
                             {ass
@@ -432,6 +479,13 @@ const ConselhoArea: React.FC = () => {
           })}
         </div>
       </div>
+      <SignatureDigitizerModal
+        open={digitizerOpen}
+        onOpenChange={setDigitizerOpen}
+        initialSource={digitizerSource}
+        initialTab={digitizerTab}
+        onConfirm={handleDigitizedConfirm}
+      />
     </div>
   );
 };

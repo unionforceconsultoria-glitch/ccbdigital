@@ -2,6 +2,7 @@ import { PDFDocument, PageSizes, StandardFonts, rgb } from "pdf-lib";
 import { saveAs } from "file-saver";
 import type { ConselhoAssinatura } from "@/lib/conselhoStorage";
 import { isFormulario148 } from "@/lib/formDeadline";
+import { ensureCleanSignaturePngBytes } from "@/lib/signatureDigitizer";
 
 export interface EnvioDocumento {
   id: string;
@@ -291,7 +292,7 @@ async function appendConselhoBackPage(
   const cardH = 185;
 
   for (let slot = 1; slot <= 3; slot++) {
-    const ass = assinaturas.find((a) => a.membro_ordem === slot) || assinaturas[slot - 1];
+    const ass = assinaturas[slot - 1];
     const cardBottom = cardsStartTop - slot * cardH - (slot - 1) * cardGap;
 
     page.drawRectangle({
@@ -304,7 +305,7 @@ async function appendConselhoBackPage(
       borderWidth: 1,
     });
 
-    page.drawText(`${slot}o Membro do Conselho Fiscal`, {
+    page.drawText("Membro do Conselho", {
       x: margin + 14,
       y: cardBottom + cardH - 20,
       size: 10,
@@ -324,7 +325,9 @@ async function appendConselhoBackPage(
       try {
         const res = await fetch(ass.assinatura_url);
         if (res.ok) {
-          const bytes = new Uint8Array(await res.arrayBuffer());
+          const rawBytes = new Uint8Array(await res.arrayBuffer());
+          const contentType = res.headers.get("content-type") || "image/png";
+          const bytes = await ensureCleanSignaturePngBytes(rawBytes, contentType);
           let sigImg;
           try {
             sigImg = await mergedPdf.embedPng(bytes);
