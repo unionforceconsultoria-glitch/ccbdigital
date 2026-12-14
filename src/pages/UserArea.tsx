@@ -4,7 +4,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { useNavigate } from "react-router-dom";
 import { tiposFormulario } from "@/data/churches";
 import { useAddEnvio, useDocumentosAdmin, useIgrejas } from "@/lib/storage";
-import { Camera, Upload, FileText, CheckCircle2, Download, ChevronDown, Shield, Loader2, Check, HelpCircle, Share2, Copy, ClipboardList, CalendarClock, Lock, AlertTriangle, FileSignature } from "lucide-react";
+import { Camera, Upload, FileText, CheckCircle2, Download, ChevronDown, Shield, Loader2, Check, HelpCircle, Share2, Copy, ClipboardList, CalendarClock, Lock, AlertTriangle } from "lucide-react";
 import { ScanLine } from "lucide-react";
 import ProtocolStamp from "@/components/ProtocolStamp";
 import TutorialModal from "@/components/TutorialModal";
@@ -341,17 +341,9 @@ const UserArea: React.FC = () => {
         </motion.button>
         <motion.button
           whileTap={{ scale: 0.96 }}
-          onClick={() => navigate("/conselho/login")}
-          className="text-primary-foreground/70 hover:text-primary-foreground p-2 flex items-center gap-1 text-xs font-medium"
-          title="Conselho Fiscal"
-        >
-          <FileSignature className="w-5 h-5" />
-        </motion.button>
-        <motion.button
-          whileTap={{ scale: 0.96 }}
           onClick={() => navigate("/admin/login")}
           className="text-primary-foreground/70 hover:text-primary-foreground p-2 flex items-center gap-1 text-xs font-medium"
-          title="Acesso Administrativo"
+          title="Acesso Administrativo e Conselho Fiscal"
         >
           <Shield className="w-5 h-5" />
         </motion.button>
