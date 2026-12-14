@@ -33,10 +33,11 @@ const getOrCreateUserId = (): string => {
 
 interface Props {
   forceOpen?: boolean;
+  delayAutoOpen?: boolean;
   onClose?: () => void;
 }
 
-const TutorialModal: React.FC<Props> = ({ forceOpen = false, onClose }) => {
+const TutorialModal: React.FC<Props> = ({ forceOpen = false, delayAutoOpen = false, onClose }) => {
   const [open, setOpen] = useState(false);
   const [dontShow, setDontShow] = useState(false);
   const userId = getOrCreateUserId();
@@ -46,9 +47,10 @@ const TutorialModal: React.FC<Props> = ({ forceOpen = false, onClose }) => {
       setOpen(true);
       return;
     }
+    if (delayAutoOpen) return;
     const hidden = getHiddenUsers();
     if (!hidden.includes(userId)) setOpen(true);
-  }, [forceOpen, userId]);
+  }, [forceOpen, delayAutoOpen, userId]);
 
   const handleClose = () => {
     if (dontShow) {

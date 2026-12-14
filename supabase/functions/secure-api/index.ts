@@ -133,8 +133,55 @@ function validEnvio(input: Record<string, unknown>) {
   };
 }
 
+const PRAZO_RECOMENDADO_DIA = 5;
+const LIMITE_BLOQUEIO_DIA = 10;
+
+function getBrazilDateParts(now = new Date()) {
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/Sao_Paulo",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(now);
+    const year = Number(parts.find((p) => p.type === "year")?.value);
+    const month = Number(parts.find((p) => p.type === "month")?.value);
+    const day = Number(parts.find((p) => p.type === "day")?.value);
+    if (year && month && day) return { year, month, day };
+  } catch {
+    // Fallback UTC-3 (Brasília)
+  }
+  const brt = new Date(now.getTime() - 3 * 60 * 60 * 1000);
+  return {
+    year: brt.getUTCFullYear(),
+    month: brt.getUTCMonth() + 1,
+    day: brt.getUTCDate(),
+  };
+}
+
+function assertForm148NotLate(tipoFormulario: string, mesReferencia: string, now = new Date()) {
+  if (!/(?:^|\b)14\.8(?:\b|$)/.test(tipoFormulario.trim())) return;
+  const match = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(mesReferencia);
+  if (!match) return;
+  const refYear = Number(match[1]);
+  const refMonth = Number(match[2]);
+  const dueYear = refMonth === 12 ? refYear + 1 : refYear;
+  const dueMonth = refMonth === 12 ? 1 : refMonth + 1;
+  const today = getBrazilDateParts(now);
+  const todayKey = today.year * 10000 + today.month * 100 + today.day;
+  const cutoffKey = dueYear * 10000 + dueMonth * 100 + LIMITE_BLOQUEIO_DIA;
+  if (todayKey > cutoffKey) {
+    const pad2 = (n: number) => String(n).padStart(2, "0");
+    throw new HttpError(
+      `Envio bloqueado: o formulário 14.8 referente a ${pad2(refMonth)}/${refYear} está em atraso (prazo até o dia ${PRAZO_RECOMENDADO_DIA} e bloqueio após o dia ${LIMITE_BLOQUEIO_DIA}/${pad2(dueMonth)}/${dueYear}).`,
+      403,
+    );
+  }
+}
+
 async function createEnvio(input: Record<string, unknown>) {
   const row = validEnvio(input);
+  assertForm148NotLate(row.tipo_formulario, row.mes_referencia);
   const { data, error } = await db.from("envios").insert(row).select().single();
   if (error) throw new HttpError("Não foi possível registrar o envio.", 500);
   return data;

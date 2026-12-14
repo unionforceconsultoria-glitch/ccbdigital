@@ -4,13 +4,15 @@ import { motion, AnimatePresence } from "framer-motion";
 import { useNavigate } from "react-router-dom";
 import { tiposFormulario } from "@/data/churches";
 import { useAddEnvio, useDocumentosAdmin, useIgrejas } from "@/lib/storage";
-import { Camera, Upload, FileText, CheckCircle2, Download, ChevronDown, Shield, Loader2, Check, HelpCircle, Share2, Copy, ClipboardList } from "lucide-react";
+import { Camera, Upload, FileText, CheckCircle2, Download, ChevronDown, Shield, Loader2, Check, HelpCircle, Share2, Copy, ClipboardList, CalendarClock, Lock, AlertTriangle } from "lucide-react";
 import { ScanLine } from "lucide-react";
 import ProtocolStamp from "@/components/ProtocolStamp";
 import TutorialModal from "@/components/TutorialModal";
+import PrazoAvisoModal from "@/components/PrazoAvisoModal";
 import DocumentScanner from "@/components/DocumentScanner";
 import InventoryModule from "@/components/inventory/InventoryModule";
 import { convertImageToScannedPdf } from "@/lib/scanToPdf";
+import { evaluateForm148Deadline, getOpeningNoticeStatus, LIMITE_BLOQUEIO_DIA, PRAZO_RECOMENDADO_DIA } from "@/lib/formDeadline";
 
 // Garante um nome de arquivo válido em qualquer plataforma (iOS às vezes envia "image.heic" ou sem nome)
 const nomeJpeg = (original: string) => {
@@ -143,6 +145,7 @@ const UserArea: React.FC = () => {
   const [scanProgressMsg, setScanProgressMsg] = useState("");
   const [isUploading, setIsUploading] = useState(false);
   const [showTutorial, setShowTutorial] = useState(false);
+  const [showPrazoModal, setShowPrazoModal] = useState(true);
   const [showScanner, setShowScanner] = useState(false);
   const [mainTab, setMainTab] = useState<"documentos" | "inventario">("documentos");
   const cameraRef = useRef<HTMLInputElement>(null);
@@ -151,6 +154,8 @@ const UserArea: React.FC = () => {
   const { data: documentosAdmin = [] } = useDocumentosAdmin();
   const { data: igrejas = [] } = useIgrejas();
   const addEnvio = useAddEnvio();
+  const deadlineStatus = evaluateForm148Deadline(tipoFormulario, mesReferencia);
+  const openingNotice = getOpeningNoticeStatus();
 
   const formatarMes = (mes: string) => {
     const [ano, m] = mes.split("-");
@@ -235,6 +240,12 @@ const UserArea: React.FC = () => {
     e.preventDefault();
     setError("");
 
+    const currentDeadline = evaluateForm148Deadline(tipoFormulario, mesReferencia);
+    if (currentDeadline.blocked) {
+      setError(currentDeadline.message);
+      return;
+    }
+
     if (!igrejaId || !tipoFormulario || !nomeResponsavel.trim() || !arquivo) {
       setError("Preencha todos os campos e anexe um arquivo.");
       return;
@@ -289,7 +300,12 @@ const UserArea: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-background">
-      <TutorialModal forceOpen={showTutorial} onClose={() => setShowTutorial(false)} />
+      <PrazoAvisoModal open={showPrazoModal} onClose={() => setShowPrazoModal(false)} />
+      <TutorialModal
+        forceOpen={showTutorial}
+        delayAutoOpen={showPrazoModal}
+        onClose={() => setShowTutorial(false)}
+      />
       {showScanner && (
         <DocumentScanner
           onCancel={() => setShowScanner(false)}
@@ -365,6 +381,33 @@ const UserArea: React.FC = () => {
           <InventoryModule />
         ) : (
         <>
+        <div
+          className={`rounded-2xl p-4 border flex items-start gap-3 ${
+            openingNotice.severity === "blocked"
+              ? "bg-destructive/10 border-destructive/30 text-foreground"
+              : openingNotice.severity === "warning"
+              ? "bg-amber-50 dark:bg-amber-950/30 border-amber-300 dark:border-amber-800 text-amber-950 dark:text-amber-100"
+              : "bg-primary/10 border-primary/25 text-foreground"
+          }`}
+        >
+          <CalendarClock
+            className={`w-5 h-5 shrink-0 mt-0.5 ${
+              openingNotice.severity === "blocked"
+                ? "text-destructive"
+                : openingNotice.severity === "warning"
+                ? "text-amber-600 dark:text-amber-400"
+                : "text-primary"
+            }`}
+          />
+          <div className="text-xs sm:text-sm space-y-1">
+            <p className="font-bold">
+              Os formulários devem ser enviados até o dia {PRAZO_RECOMENDADO_DIA} de cada mês.
+            </p>
+            <p className="opacity-90">
+              Após o dia {LIMITE_BLOQUEIO_DIA}, o envio em atraso do formulário 14.8 (Movimento mensal de bens) fica bloqueado no sistema.
+            </p>
+          </div>
+        </div>
         <AnimatePresence mode="wait">
           {protocolo ? (
             <motion.div
@@ -493,6 +536,18 @@ const UserArea: React.FC = () => {
                   </select>
                   <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground pointer-events-none" />
                 </div>
+                {deadlineStatus.blocked && (
+                  <div className="mt-2 rounded-xl border border-destructive/40 bg-destructive/10 p-3 flex items-start gap-2.5 text-destructive text-xs sm:text-sm font-medium">
+                    <Lock className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{deadlineStatus.message}</span>
+                  </div>
+                )}
+                {deadlineStatus.inGracePeriod && (
+                  <div className="mt-2 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 p-3 flex items-start gap-2.5 text-amber-950 dark:text-amber-100 text-xs sm:text-sm font-medium">
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                    <span>{deadlineStatus.message}</span>
+                  </div>
+                )}
               </div>
 
               {/* Nome do Responsável */}
@@ -662,10 +717,19 @@ const UserArea: React.FC = () => {
               <motion.button
                 type="submit"
                 whileTap={{ scale: 0.96 }}
-                disabled={isUploading}
-                className="w-full touch-target bg-primary text-primary-foreground font-bold rounded-xl text-lg flex items-center justify-center gap-2 transition-all hover:brightness-110 disabled:opacity-70"
+                disabled={isUploading || deadlineStatus.blocked}
+                className={`w-full touch-target font-bold rounded-xl text-base sm:text-lg flex items-center justify-center gap-2 transition-all ${
+                  deadlineStatus.blocked
+                    ? "bg-destructive/15 text-destructive border border-destructive/30 cursor-not-allowed"
+                    : "bg-primary text-primary-foreground hover:brightness-110 disabled:opacity-70"
+                }`}
               >
-                {isUploading ? (
+                {deadlineStatus.blocked ? (
+                  <>
+                    <Lock className="w-5 h-5" />
+                    ENVIO BLOQUEADO (14.8 ATRASADO)
+                  </>
+                ) : isUploading ? (
                   <>
                     <Loader2 className="w-5 h-5 animate-spin" />
                     ENVIANDO...
