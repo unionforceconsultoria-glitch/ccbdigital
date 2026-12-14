@@ -21,6 +21,7 @@ export type Database = {
           id: string
           token_hash: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           expires_at: string
@@ -35,6 +36,125 @@ export type Database = {
         }
         Relationships: []
       }
+      conselho_assinaturas: {
+        Row: {
+          assinado_em: string
+          assinatura_url: string
+          envio_id: string
+          id: string
+          membro_id: string
+          membro_nome: string
+          membro_ordem: number
+          observacao: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          assinado_em?: string
+          assinatura_url: string
+          envio_id: string
+          id?: string
+          membro_id: string
+          membro_nome: string
+          membro_ordem: number
+          observacao?: string | null
+        }
+        Update: {
+          assinado_em?: string
+          assinatura_url?: string
+          envio_id?: string
+          id?: string
+          membro_id?: string
+          membro_nome?: string
+          membro_ordem?: number
+          observacao?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "conselho_assinaturas_envio_id_fkey"
+            columns: ["envio_id"]
+            isOneToOne: false
+            referencedRelation: "envios"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "conselho_assinaturas_membro_id_fkey"
+            columns: ["membro_id"]
+            isOneToOne: false
+            referencedRelation: "conselho_membros"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      conselho_membros: {
+        Row: {
+          assinatura_url: string | null
+          ativo: boolean
+          created_at: string
+          id: string
+          nome: string
+          ordem: number
+          password_hash: string
+          updated_at: string
+          username: string
+        }
+        ComputedFields: never
+        Insert: {
+          assinatura_url?: string | null
+          ativo?: boolean
+          created_at?: string
+          id?: string
+          nome: string
+          ordem?: number
+          password_hash: string
+          updated_at?: string
+          username: string
+        }
+        Update: {
+          assinatura_url?: string | null
+          ativo?: boolean
+          created_at?: string
+          id?: string
+          nome?: string
+          ordem?: number
+          password_hash?: string
+          updated_at?: string
+          username?: string
+        }
+        Relationships: []
+      }
+      conselho_sessions: {
+        Row: {
+          created_at: string
+          expires_at: string
+          id: string
+          membro_id: string
+          token_hash: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          expires_at: string
+          id?: string
+          membro_id: string
+          token_hash: string
+        }
+        Update: {
+          created_at?: string
+          expires_at?: string
+          id?: string
+          membro_id?: string
+          token_hash?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "conselho_sessions_membro_id_fkey"
+            columns: ["membro_id"]
+            isOneToOne: false
+            referencedRelation: "conselho_membros"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       documentos_admin: {
         Row: {
           arquivo_url: string
@@ -43,6 +163,7 @@ export type Database = {
           id: string
           nome: string
         }
+        ComputedFields: never
         Insert: {
           arquivo_url: string
           categoria?: string | null
@@ -72,6 +193,7 @@ export type Database = {
           protocolo: string
           tipo_formulario: string
         }
+        ComputedFields: never
         Insert: {
           arquivo_nome: string
           arquivo_url: string
@@ -106,6 +228,7 @@ export type Database = {
           nome: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           distribuicao: string
@@ -130,6 +253,7 @@ export type Database = {
           nome: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           distribuicao?: string | null
           hidden?: boolean
@@ -157,6 +281,7 @@ export type Database = {
           observacoes: string | null
           quantidade: number
         }
+        ComputedFields: never
         Insert: {
           codigo_patrimonial?: string | null
           created_at?: string
@@ -196,6 +321,7 @@ export type Database = {
           id: string
           inventario_id: string
         }
+        ComputedFields: never
         Insert: {
           acao: string
           autor?: string | null
@@ -241,6 +367,7 @@ export type Database = {
           status_etiqueta: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           categoria?: string
           codigo_patrimonial?: string | null
@@ -292,7 +419,7 @@ export type Database = {
           access_token_hash: string | null
           arquivado_documentos: boolean
           created_at: string
-          dados_extraidos_json: Json
+          dados_extraidos_json: NonNullable<Json>
           data_inventario: string
           envio_documento_id: string | null
           id: string
@@ -302,16 +429,17 @@ export type Database = {
           pdf_original_url: string | null
           relatorio_final_url: string | null
           responsavel: string
-          resumo_json: Json
+          resumo_json: NonNullable<Json>
           status: string
           tipo_procedimento: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           access_token_hash?: string | null
           arquivado_documentos?: boolean
           created_at?: string
-          dados_extraidos_json?: Json
+          dados_extraidos_json?: NonNullable<Json>
           data_inventario?: string
           envio_documento_id?: string | null
           id?: string
@@ -321,7 +449,7 @@ export type Database = {
           pdf_original_url?: string | null
           relatorio_final_url?: string | null
           responsavel: string
-          resumo_json?: Json
+          resumo_json?: NonNullable<Json>
           status?: string
           tipo_procedimento?: string
           updated_at?: string
@@ -330,7 +458,7 @@ export type Database = {
           access_token_hash?: string | null
           arquivado_documentos?: boolean
           created_at?: string
-          dados_extraidos_json?: Json
+          dados_extraidos_json?: NonNullable<Json>
           data_inventario?: string
           envio_documento_id?: string | null
           id?: string
@@ -340,7 +468,7 @@ export type Database = {
           pdf_original_url?: string | null
           relatorio_final_url?: string | null
           responsavel?: string
-          resumo_json?: Json
+          resumo_json?: NonNullable<Json>
           status?: string
           tipo_procedimento?: string
           updated_at?: string
@@ -354,6 +482,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
