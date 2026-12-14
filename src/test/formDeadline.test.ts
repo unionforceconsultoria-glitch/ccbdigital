@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildReferenceMonthFromMonth,
   evaluateFormDeadline,
   getDefaultReferenceMonth,
   getOpeningNoticeStatus,
@@ -80,6 +81,14 @@ describe("regra de prazo, bloqueio e mês de referência para todos os formulár
     // Virada de ano
     expect(getDefaultReferenceMonth(brtDate("2027-01-10T12:00:00"))).toBe("2026-12");
     expect(getDefaultReferenceMonth(brtDate("2027-01-11T12:00:00"))).toBe("2027-01");
+  });
+
+  it("monta YYYY-MM usando apenas o mês escolhido e o ano atual no horário de Brasília", () => {
+    expect(buildReferenceMonthFromMonth("11", brtDate("2026-12-14T20:00:00"))).toBe("2026-11");
+    expect(buildReferenceMonthFromMonth("12", brtDate("2026-12-14T20:00:00"))).toBe("2026-12");
+    expect(buildReferenceMonthFromMonth("01", brtDate("2027-01-05T10:00:00"))).toBe("2027-01");
+    expect(buildReferenceMonthFromMonth("12", brtDate("2027-01-05T10:00:00"))).toBe("2026-12");
+    expect(buildReferenceMonthFromMonth("12", brtDate("2027-01-11T10:00:00"))).toBe("2027-12");
   });
 
   it("gera status correto para o aviso de abertura sem restringir apenas ao 14.8", () => {

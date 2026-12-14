@@ -13,6 +13,7 @@ import DocumentScanner from "@/components/DocumentScanner";
 import InventoryModule from "@/components/inventory/InventoryModule";
 import { convertImageToScannedPdf } from "@/lib/scanToPdf";
 import {
+  buildReferenceMonthFromMonth,
   evaluateFormDeadline,
   getDefaultReferenceMonth,
   getOpeningNoticeStatus,
@@ -512,17 +513,30 @@ const UserArea: React.FC = () => {
                 </div>
               </div>
 
-              {/* Mês de Referência */}
+              {/* Mês de Referência (somente mês; ano automático pelo horário de Brasília) */}
               <div>
-                <label className="block text-sm font-semibold text-foreground mb-2">
-                  Mês de Referência
-                </label>
-                <input
-                  type="month"
-                  value={mesReferencia}
-                  onChange={(e) => setMesReferencia(e.target.value)}
-                  className="w-full touch-target px-4 rounded-xl bg-secondary border-0 border-b-2 border-transparent focus:border-primary focus:outline-none text-base transition-colors"
-                />
+                <div className="flex items-center justify-between mb-2">
+                  <label className="block text-sm font-semibold text-foreground">
+                    Mês de Referência
+                  </label>
+                  <span className="text-xs font-semibold text-muted-foreground bg-secondary px-2.5 py-0.5 rounded-full">
+                    Ano {mesReferencia.split("-")[0]}
+                  </span>
+                </div>
+                <div className="relative">
+                  <select
+                    value={mesReferencia.split("-")[1] || "01"}
+                    onChange={(e) => setMesReferencia(buildReferenceMonthFromMonth(e.target.value))}
+                    className="w-full touch-target px-4 rounded-xl bg-secondary border-0 border-b-2 border-transparent focus:border-primary focus:outline-none text-base appearance-none cursor-pointer transition-colors"
+                  >
+                    {meses.map((m) => (
+                      <option key={m.value} value={m.value}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground pointer-events-none" />
+                </div>
                 {deadlineStatus.blocked && (
                   <div className="mt-2 rounded-xl border border-destructive/40 bg-destructive/10 p-3 flex items-start gap-2.5 text-destructive text-xs sm:text-sm font-medium">
                     <Lock className="w-4 h-4 shrink-0 mt-0.5" />

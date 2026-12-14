@@ -69,6 +69,20 @@ export function getDefaultReferenceMonth(now: Date = new Date()): string {
   return `${year}-${pad2(month)}`;
 }
 
+/**
+ * Monta o mês de referência (YYYY-MM) a partir apenas do mês ("01".."12"),
+ * usando o ano atual no horário de Brasília (com ajuste seguro para dezembro entre 01/01 e 10/01).
+ */
+export function buildReferenceMonthFromMonth(monthValue: string, now: Date = new Date()): string {
+  const { year, month, day } = getBrazilDateParts(now);
+  const parsed = Number(monthValue);
+  const mm = pad2(Number.isFinite(parsed) && parsed >= 1 && parsed <= 12 ? parsed : month);
+  if (month === 1 && day <= LIMITE_BLOQUEIO_DIA && mm === "12") {
+    return `${year - 1}-12`;
+  }
+  return `${year}-${mm}`;
+}
+
 export function getDeadlineDatesForMonth(mesReferencia: string): {
   refYear: number;
   refMonth: number;
