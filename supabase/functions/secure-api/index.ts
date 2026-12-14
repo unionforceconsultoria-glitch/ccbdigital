@@ -786,18 +786,24 @@ Deno.serve(async (req) => {
 
     if (action === "conselho-envios-list") {
       await requireConselho(body.conselhoToken);
-      let enviosQuery = db
-        .from("envios")
-        .select("*")
-        .ilike("tipo_formulario", "%14.8%")
-        .order("data_envio", { ascending: false });
+      const CONSELHO_INICIO_MES = "2026-11";
       const mes = optionalText(body.mes_referencia, 7);
       if (mes) {
         if (!/^[0-9]{4}-(0[1-9]|1[0-2])$/.test(mes)) throw new HttpError("Mês de referência inválido.");
+        if (mes < CONSELHO_INICIO_MES) {
+          return json({ envios: [], assinaturas: [] });
+        }
+      }
+      let enviosQuery = db
+        .from("envios")
+        .select("*")
+        .gte("mes_referencia", CONSELHO_INICIO_MES)
+        .order("data_envio", { ascending: false });
+      if (mes) {
         enviosQuery = enviosQuery.eq("mes_referencia", mes);
       }
       const { data: enviosData, error: envError } = await enviosQuery;
-      if (envError) throw new HttpError("Não foi possível carregar os formulários 14.8.", 500);
+      if (envError) throw new HttpError("Não foi possível carregar os formulários para assinatura.", 500);
 
       const envioIds = (enviosData || []).map((e) => e.id);
       let assinaturas: unknown[] = [];
@@ -822,12 +828,12 @@ Deno.serve(async (req) => {
       }
       const { data: envio, error: envError } = await db
         .from("envios")
-        .select("id, tipo_formulario")
+        .select("id, tipo_formulario, mes_referencia")
         .eq("id", envioId)
         .maybeSingle();
       if (envError || !envio) throw new HttpError("Formulário não encontrado.", 404);
-      if (!/(?:^|\b)14\.8(?:\b|$)/.test(String(envio.tipo_formulario || ""))) {
-        throw new HttpError("A assinatura do Conselho Fiscal é exclusiva para formulários 14.8.");
+      if (String(envio.mes_referencia || "") < "2026-11") {
+        throw new HttpError("A assinatura do Conselho Fiscal está liberada para formulários a partir de 11/2026.");
       }
 
       const observacao = optionalText(body.observacao, 500);

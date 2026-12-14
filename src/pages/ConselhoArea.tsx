@@ -24,8 +24,11 @@ import {
   useAtualizarMinhaAssinatura,
   groupAssinaturasByEnvio,
   TOTAL_CONSELHO_MEMBROS,
+  CONSELHO_INICIO_MES_REFERENCIA,
+  isEnvioElegivelConselho,
 } from "@/lib/conselhoStorage";
 import { getMesAnterior } from "@/lib/storage";
+import { tiposFormulario } from "@/data/churches";
 
 const meses = [
   { value: "01", label: "Janeiro" },
@@ -51,7 +54,14 @@ const ConselhoArea: React.FC = () => {
   const { conselhoMembro, setConselhoMembro, logout } = useAuth();
   const navigate = useNavigate();
 
-  const [mesSelecionado, setMesSelecionado] = useState(getMesAnterior());
+  const defaultMes = (() => {
+    const prev = getMesAnterior();
+    return prev < CONSELHO_INICIO_MES_REFERENCIA ? CONSELHO_INICIO_MES_REFERENCIA : prev;
+  })();
+
+  const [mesSelecionado, setMesSelecionado] = useState(defaultMes);
+  const [mostrarTodosMeses, setMostrarTodosMeses] = useState(false);
+  const [filtroTipo, setFiltroTipo] = useState("");
   const [filtroStatus, setFiltroStatus] = useState<"todos" | "pendentes" | "assinados">("todos");
   const [signingId, setSigningId] = useState<string | null>(null);
   const [digitizerOpen, setDigitizerOpen] = useState(false);
@@ -59,11 +69,16 @@ const ConselhoArea: React.FC = () => {
   const [digitizerTab, setDigitizerTab] = useState<"photo" | "draw">("photo");
   const sigInputRef = useRef<HTMLInputElement>(null);
 
-  const { data, isLoading, error } = useConselhoEnvios(mesSelecionado);
+  const { data, isLoading, error } = useConselhoEnvios(
+    mostrarTodosMeses ? undefined : mesSelecionado,
+  );
   const assinarEnvio = useAssinarEnvioConselho();
   const atualizarAssinatura = useAtualizarMinhaAssinatura();
 
-  const envios = data?.envios || [];
+  const envios = useMemo(
+    () => (data?.envios || []).filter((e) => isEnvioElegivelConselho(e.mes_referencia)),
+    [data?.envios],
+  );
   const assinaturasMap = useMemo(
     () => groupAssinaturasByEnvio(data?.assinaturas || []),
     [data?.assinaturas],
@@ -71,6 +86,15 @@ const ConselhoArea: React.FC = () => {
 
   const [anoStr, mesStr] = mesSelecionado.split("-");
   const mesLabel = meses.find((m) => m.value === mesStr)?.label || mesStr;
+  const mesElegivel = mostrarTodosMeses || isEnvioElegivelConselho(mesSelecionado);
+
+  const tiposDisponiveis = useMemo(() => {
+    const set = new Set<string>(tiposFormulario);
+    for (const e of envios) {
+      if (e.tipo_formulario) set.add(e.tipo_formulario);
+    }
+    return Array.from(set);
+  }, [envios]);
 
   const stats = useMemo(() => {
     let meusAssinados = 0;
@@ -92,6 +116,7 @@ const ConselhoArea: React.FC = () => {
 
   const filteredEnvios = useMemo(() => {
     return envios.filter((e) => {
+      if (filtroTipo && e.tipo_formulario !== filtroTipo) return false;
       if (!conselhoMembro) return true;
       const list = assinaturasMap.get(e.id) || [];
       const jaAssinei = list.some((a) => a.membro_id === conselhoMembro.id);
@@ -99,7 +124,7 @@ const ConselhoArea: React.FC = () => {
       if (filtroStatus === "assinados") return jaAssinei;
       return true;
     });
-  }, [envios, assinaturasMap, conselhoMembro, filtroStatus]);
+  }, [envios, assinaturasMap, conselhoMembro, filtroStatus, filtroTipo]);
 
   const handleUploadSignature = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -137,7 +162,7 @@ const ConselhoArea: React.FC = () => {
     }
   };
 
-  const handleAssinar = async (envioId: string, igrejaNome: string) => {
+  const handleAssinar = async (envioId: string, igrejaNome: string, tipoFormulario: string) => {
     if (!conselhoMembro?.assinatura_url) {
       toast.error("Faça primeiro o upload da sua assinatura acima.");
       return;
@@ -145,7 +170,7 @@ const ConselhoArea: React.FC = () => {
     setSigningId(envioId);
     try {
       await assinarEnvio.mutateAsync({ envio_id: envioId });
-      toast.success(`Formulário 14.8 (${igrejaNome}) assinado!`);
+      toast.success(`${tipoFormulario} (${igrejaNome}) assinado!`);
     } catch (err: any) {
       toast.error(err?.message || "Erro ao assinar formulário.");
     } finally {
@@ -164,7 +189,7 @@ const ConselhoArea: React.FC = () => {
       <div className="bg-primary px-4 py-4 flex items-center justify-between gap-2">
         <div className="min-w-0">
           <h1 className="text-primary-foreground font-bold text-lg tracking-tight truncate">
-            Conselho Fiscal · Assinaturas 14.8
+            Conselho Fiscal · Assinaturas
           </h1>
           <p className="text-primary-foreground/80 text-xs sm:text-sm truncate">
             {conselhoMembro
@@ -193,7 +218,7 @@ const ConselhoArea: React.FC = () => {
                 Minha Assinatura Digitalizada
               </h2>
               <p className="text-xs text-muted-foreground">
-                Apenas o traço da assinatura (sem fundo de foto) será aplicado no verso dos formulários 14.8.
+                Apenas o traço da assinatura (sem fundo de foto) será aplicado no verso dos formulários assinados.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -261,19 +286,33 @@ const ConselhoArea: React.FC = () => {
           )}
         </div>
 
-        {/* Filtro de Mês e Contadores */}
+        {/* Filtro de Mês, Tipo e Contadores */}
         <div className="bg-background rounded-2xl card-shadow p-4 space-y-3">
           <div className="flex flex-wrap gap-2 items-end justify-between">
             <div className="flex-1 min-w-[220px]">
-              <label className="text-xs font-semibold text-muted-foreground mb-1.5 block">
-                Mês de Referência (Formulário 14.8)
-              </label>
+              <div className="flex items-center justify-between mb-1.5 gap-2">
+                <label className="text-xs font-semibold text-muted-foreground">
+                  Mês de Referência (desde 11/2026)
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setMostrarTodosMeses((v) => !v)}
+                  className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full transition-colors ${
+                    mostrarTodosMeses
+                      ? "bg-primary text-primary-foreground"
+                      : "bg-secondary text-primary hover:bg-muted"
+                  }`}
+                >
+                  {mostrarTodosMeses ? "Mostrando todos (11/2026+)" : "Ver todos desde 11/2026"}
+                </button>
+              </div>
               <div className="flex gap-2">
                 <div className="relative flex-1">
                   <select
                     value={mesStr}
+                    disabled={mostrarTodosMeses}
                     onChange={(e) => setMesSelecionado(`${anoStr}-${e.target.value}`)}
-                    className="w-full touch-target px-3 rounded-xl bg-secondary border-0 text-sm appearance-none cursor-pointer"
+                    className="w-full touch-target px-3 rounded-xl bg-secondary border-0 text-sm appearance-none cursor-pointer disabled:opacity-50"
                   >
                     {meses.map((m) => (
                       <option key={m.value} value={m.value}>
@@ -286,8 +325,9 @@ const ConselhoArea: React.FC = () => {
                 <div className="relative w-24">
                   <select
                     value={anoStr}
+                    disabled={mostrarTodosMeses}
                     onChange={(e) => setMesSelecionado(`${e.target.value}-${mesStr}`)}
-                    className="w-full touch-target px-3 rounded-xl bg-secondary border-0 text-sm appearance-none cursor-pointer"
+                    className="w-full touch-target px-3 rounded-xl bg-secondary border-0 text-sm appearance-none cursor-pointer disabled:opacity-50"
                   >
                     {getYears().map((y) => (
                       <option key={y} value={String(y)}>
@@ -324,10 +364,26 @@ const ConselhoArea: React.FC = () => {
             </div>
           </div>
 
+          <div className="relative">
+            <select
+              value={filtroTipo}
+              onChange={(e) => setFiltroTipo(e.target.value)}
+              className="w-full touch-target px-3 rounded-xl bg-secondary border-0 text-xs sm:text-sm appearance-none cursor-pointer"
+            >
+              <option value="">Todos os tipos de formulários</option>
+              {tiposDisponiveis.map((tipo) => (
+                <option key={tipo} value={tipo}>
+                  {tipo}
+                </option>
+              ))}
+            </select>
+            <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
+          </div>
+
           <div className="grid grid-cols-3 gap-2.5 pt-1">
             <div className="bg-secondary/70 rounded-xl p-3 text-center">
               <p className="text-2xl font-bold text-primary tabular-nums">{stats.total}</p>
-              <p className="text-[11px] font-semibold text-muted-foreground">14.8 Enviados</p>
+              <p className="text-[11px] font-semibold text-muted-foreground">Formulários</p>
             </div>
             <div className="bg-secondary/70 rounded-xl p-3 text-center">
               <p className="text-2xl font-bold text-amber-600 tabular-nums">{stats.meusPendentes}</p>
@@ -340,15 +396,17 @@ const ConselhoArea: React.FC = () => {
           </div>
         </div>
 
-        {/* Lista de Formulários 14.8 */}
+        {/* Lista de Formulários */}
         <div className="space-y-3">
           <h3 className="font-bold text-sm text-foreground px-1">
-            Formulários 14.8 — {mesLabel} / {anoStr}
+            {mostrarTodosMeses
+              ? "Todos os Formulários — Desde Novembro / 2026"
+              : `Formulários — ${mesLabel} / ${anoStr}`}
           </h3>
 
           {error && (
             <div className="bg-destructive/10 border border-destructive/30 rounded-2xl p-4 text-xs text-destructive">
-              Não foi possível carregar os formulários 14.8. Verifique sua conexão ou tente entrar novamente.
+              Não foi possível carregar os formulários. Verifique sua conexão ou tente entrar novamente.
             </div>
           )}
 
@@ -358,9 +416,16 @@ const ConselhoArea: React.FC = () => {
             </div>
           )}
 
-          {!isLoading && filteredEnvios.length === 0 && (
+          {!isLoading && !mesElegivel && (
             <div className="bg-background rounded-2xl card-shadow p-8 text-center text-sm text-muted-foreground">
-              Nenhum formulário 14.8 encontrado neste filtro para {mesLabel}/{anoStr}.
+              As assinaturas do Conselho Fiscal estão liberadas para todos os formulários a partir de <strong>Novembro/2026</strong>.
+            </div>
+          )}
+
+          {!isLoading && mesElegivel && filteredEnvios.length === 0 && (
+            <div className="bg-background rounded-2xl card-shadow p-8 text-center text-sm text-muted-foreground">
+              Nenhum formulário encontrado neste filtro
+              {mostrarTodosMeses ? " desde 11/2026." : ` para ${mesLabel}/${anoStr}.`}
             </div>
           )}
 
@@ -392,7 +457,7 @@ const ConselhoArea: React.FC = () => {
                       </span>
                     </p>
                     <p className="text-[11px] text-muted-foreground">
-                      Responsável: {envio.nome_responsavel} · Enviado em{" "}
+                      Ref.: {envio.mes_referencia} · Responsável: {envio.nome_responsavel} · Enviado em{" "}
                       {new Date(envio.data_envio).toLocaleDateString("pt-BR")}
                     </p>
                   </div>
@@ -462,7 +527,7 @@ const ConselhoArea: React.FC = () => {
                       type="button"
                       whileTap={{ scale: 0.97 }}
                       disabled={signingId === envio.id || !conselhoMembro?.assinatura_url}
-                      onClick={() => handleAssinar(envio.id, envio.igreja_nome)}
+                      onClick={() => handleAssinar(envio.id, envio.igreja_nome, envio.tipo_formulario)}
                       className="flex-1 touch-target bg-primary text-primary-foreground rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 px-3 hover:brightness-110 disabled:opacity-50"
                     >
                       {signingId === envio.id ? (

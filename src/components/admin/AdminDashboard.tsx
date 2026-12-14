@@ -4,8 +4,8 @@ import {
   useConselhoAssinaturasAdmin,
   groupAssinaturasByEnvio,
   TOTAL_CONSELHO_MEMBROS,
+  isEnvioElegivelConselho,
 } from "@/lib/conselhoStorage";
-import { isFormulario148 } from "@/lib/formDeadline";
 import { Church, ChevronDown, FileDown, FileSignature, ArrowRight, CheckCircle2, Clock } from "lucide-react";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
@@ -42,18 +42,20 @@ const AdminDashboard: React.FC = () => {
 
   const assinaturasMap = useMemo(() => groupAssinaturasByEnvio(assinaturas), [assinaturas]);
 
-  const envios148Mes = useMemo(
+  const mesElegivelConselho = isEnvioElegivelConselho(mesSelecionado);
+
+  const enviosConselhoMes = useMemo(
     () =>
-      envios.filter(
-        (e) => e.mes_referencia === mesSelecionado && isFormulario148(e.tipo_formulario),
-      ),
-    [envios, mesSelecionado],
+      mesElegivelConselho
+        ? envios.filter((e) => e.mes_referencia === mesSelecionado)
+        : [],
+    [envios, mesSelecionado, mesElegivelConselho],
   );
 
-  const fluxo148 = useMemo(() => {
+  const fluxoConselho = useMemo(() => {
     let pendentes = 0;
     let prontos = 0;
-    const itens = envios148Mes.map((e) => {
+    const itens = enviosConselhoMes.map((e) => {
       const list = assinaturasMap.get(e.id) || [];
       const count = list.length;
       const pronto = count >= TOTAL_CONSELHO_MEMBROS;
@@ -62,12 +64,12 @@ const AdminDashboard: React.FC = () => {
       return { envio: e, count, pronto };
     });
     return {
-      totalEnviados: envios148Mes.length,
+      totalEnviados: enviosConselhoMes.length,
       pendentes,
       prontos,
       itens,
     };
-  }, [envios148Mes, assinaturasMap]);
+  }, [enviosConselhoMes, assinaturasMap]);
 
   const igrejasQueEnviaram = new Set(
     envios.filter((e) => e.mes_referencia === mesSelecionado).map((e) => e.igreja_id)
@@ -207,26 +209,26 @@ const AdminDashboard: React.FC = () => {
         </div>
       </div>
 
-      {/* Fluxo do Conselho Fiscal (Formulário 14.8) */}
+      {/* Fluxo do Conselho Fiscal (Todos os Formulários desde 11/2026) */}
       <div className="bg-background rounded-2xl card-shadow p-4 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <h3 className="font-bold text-primary flex items-center gap-2 text-sm sm:text-base">
             <FileSignature className="w-5 h-5" />
-            Conselho Fiscal (14.8) — {mesLabel} / {anoStr}
+            Conselho Fiscal — {mesLabel} / {anoStr}
           </h3>
         </div>
 
         <div className="grid grid-cols-3 gap-2 items-stretch">
           <div className="bg-secondary/70 rounded-xl p-3 text-center relative border border-border">
-            <p className="text-2xl font-bold text-primary tabular-nums">{fluxo148.totalEnviados}</p>
+            <p className="text-2xl font-bold text-primary tabular-nums">{fluxoConselho.totalEnviados}</p>
             <p className="text-[11px] font-bold text-foreground mt-0.5">1. Enviados</p>
-            <p className="text-[10px] text-muted-foreground">Formulários 14.8</p>
+            <p className="text-[10px] text-muted-foreground">Todos os formulários</p>
             <ArrowRight className="hidden sm:block w-4 h-4 text-muted-foreground absolute -right-3 top-1/2 -translate-y-1/2 z-10 bg-background rounded-full" />
           </div>
 
           <div className="bg-amber-50 dark:bg-amber-950/30 rounded-xl p-3 text-center relative border border-amber-200 dark:border-amber-800">
             <p className="text-2xl font-bold text-amber-600 dark:text-amber-400 tabular-nums">
-              {fluxo148.pendentes}
+              {fluxoConselho.pendentes}
             </p>
             <p className="text-[11px] font-bold text-foreground mt-0.5">2. Pendentes</p>
             <p className="text-[10px] text-muted-foreground">Aguardando 3 assin.</p>
@@ -235,16 +237,16 @@ const AdminDashboard: React.FC = () => {
 
           <div className="bg-green-50 dark:bg-green-950/30 rounded-xl p-3 text-center border border-green-200 dark:border-green-800">
             <p className="text-2xl font-bold text-green-600 dark:text-green-400 tabular-nums">
-              {fluxo148.prontos}
+              {fluxoConselho.prontos}
             </p>
             <p className="text-[11px] font-bold text-foreground mt-0.5">3. Concluídos</p>
             <p className="text-[10px] text-muted-foreground">Prontos p/ impressão</p>
           </div>
         </div>
 
-        {fluxo148.itens.length > 0 ? (
+        {fluxoConselho.itens.length > 0 ? (
           <div className="space-y-1.5 pt-1 max-h-60 overflow-y-auto">
-            {fluxo148.itens.map(({ envio, count, pronto }) => (
+            {fluxoConselho.itens.map(({ envio, count, pronto }) => (
               <div
                 key={envio.id}
                 className="flex items-center justify-between px-3 py-2 rounded-xl bg-secondary/50 text-xs gap-2"
@@ -255,10 +257,12 @@ const AdminDashboard: React.FC = () => {
                   ) : (
                     <Clock className="w-4 h-4 text-amber-600 shrink-0" />
                   )}
-                  <span className="font-semibold text-foreground truncate">{envio.igreja_nome}</span>
-                  <span className="text-muted-foreground font-mono hidden sm:inline">
-                    {envio.protocolo}
-                  </span>
+                  <div className="min-w-0">
+                    <span className="font-semibold text-foreground truncate block">{envio.igreja_nome}</span>
+                    <span className="text-[10px] text-muted-foreground truncate block">
+                      {envio.tipo_formulario} · <span className="font-mono">{envio.protocolo}</span>
+                    </span>
+                  </div>
                 </div>
                 <span
                   className={`px-2 py-0.5 rounded-full text-[11px] font-bold shrink-0 ${
@@ -276,7 +280,9 @@ const AdminDashboard: React.FC = () => {
           </div>
         ) : (
           <p className="text-xs text-muted-foreground text-center py-2">
-            Nenhum formulário 14.8 enviado em {mesLabel}/{anoStr}.
+            {mesElegivelConselho
+              ? `Nenhum formulário enviado em ${mesLabel}/${anoStr}.`
+              : "Assinaturas do Conselho Fiscal liberadas para todos os formulários a partir de Novembro/2026."}
           </p>
         )}
       </div>

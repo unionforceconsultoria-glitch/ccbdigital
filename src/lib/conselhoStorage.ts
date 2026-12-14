@@ -5,6 +5,13 @@ import { digitizeSignatureImage } from "@/lib/signatureDigitizer";
 import type { Envio } from "@/lib/storage";
 
 export const TOTAL_CONSELHO_MEMBROS = 3;
+export const CONSELHO_INICIO_MES_REFERENCIA = "2026-11";
+
+export function isEnvioElegivelConselho(mesReferencia?: string | null): boolean {
+  const mes = String(mesReferencia || "").trim();
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(mes)) return false;
+  return mes >= CONSELHO_INICIO_MES_REFERENCIA;
+}
 
 export interface ConselhoMembro {
   id: string;

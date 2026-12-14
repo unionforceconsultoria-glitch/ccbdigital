@@ -6,8 +6,8 @@ import {
   useConselhoAssinaturasAdmin,
   groupAssinaturasByEnvio,
   TOTAL_CONSELHO_MEMBROS,
+  isEnvioElegivelConselho,
 } from "@/lib/conselhoStorage";
-import { isFormulario148 } from "@/lib/formDeadline";
 import {
   Download,
   Printer,
@@ -71,7 +71,7 @@ const AdminPrinting: React.FC = () => {
     if (igrejaFiltro && e.igreja_id !== Number(igrejaFiltro)) return false;
     if (tipoFiltro && e.tipo_formulario !== tipoFiltro) return false;
     if (statusAssFiltro !== "todos") {
-      if (!isFormulario148(e.tipo_formulario)) return false;
+      if (!isEnvioElegivelConselho(e.mes_referencia)) return false;
       const count = (assinaturasMap.get(e.id) || []).length;
       if (statusAssFiltro === "prontos" && count < TOTAL_CONSELHO_MEMBROS) return false;
       if (statusAssFiltro === "pendentes" && count >= TOTAL_CONSELHO_MEMBROS) return false;
@@ -229,8 +229,8 @@ const AdminPrinting: React.FC = () => {
             </h4>
             <p className="text-xs text-muted-foreground">
               Fotos e PDFs são convertidos automaticamente para páginas A4
-              nítidas, com fundo limpo e sem cortes nas bordas. Formulários 14.8
-              recebem automaticamente o verso com as 3 assinaturas do Conselho Fiscal.
+              nítidas, com fundo limpo e sem cortes nas bordas. Todos os formulários
+              a partir de 11/2026 recebem automaticamente o verso com as 3 assinaturas do Conselho Fiscal.
             </p>
           </div>
         </div>
@@ -278,8 +278,8 @@ const AdminPrinting: React.FC = () => {
           {(
             [
               { id: "todos", label: "Todos" },
-              { id: "prontos", label: "14.8 Prontos p/ Impressão (3/3)" },
-              { id: "pendentes", label: "14.8 Pendentes de Assinatura" },
+              { id: "prontos", label: "Prontos p/ Impressão (3/3)" },
+              { id: "pendentes", label: "Pendentes de Assinatura" },
             ] as const
           ).map((f) => (
             <button
@@ -391,9 +391,9 @@ const AdminPrinting: React.FC = () => {
               const isImage = /\.(jpg|jpeg|png|webp|bmp|gif)$/i.test(
                 envio.arquivo_nome
               );
-              const is148 = isFormulario148(envio.tipo_formulario);
-              const assCount = is148 ? (assinaturasMap.get(envio.id) || []).length : 0;
-              const isPronto = is148 && assCount >= TOTAL_CONSELHO_MEMBROS;
+              const elegivelConselho = isEnvioElegivelConselho(envio.mes_referencia);
+              const assCount = elegivelConselho ? (assinaturasMap.get(envio.id) || []).length : 0;
+              const isPronto = elegivelConselho && assCount >= TOTAL_CONSELHO_MEMBROS;
 
               return (
                 <div
@@ -428,7 +428,7 @@ const AdminPrinting: React.FC = () => {
                       >
                         {isImage ? "Foto / Digitalizado" : "PDF"}
                       </span>
-                      {is148 && (
+                      {elegivelConselho && (
                         <span
                           className={`text-[10px] px-2 py-0.5 rounded-full font-bold shrink-0 ${
                             isPronto

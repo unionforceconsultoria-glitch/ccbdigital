@@ -194,7 +194,7 @@ const AdminConselhoFiscal: React.FC = () => {
               Conselho Fiscal ({ativosCount}/{TOTAL_CONSELHO_MEMBROS} ativos)
             </h3>
             <p className="text-xs text-muted-foreground mt-0.5">
-              Cadastre os 3 membros que assinam os formulários 14.8. Depois você pode editar os nomes definitivos.
+              Cadastre os 3 membros que assinam os formulários enviados no sistema (a partir de 11/2026). Depois você pode editar os nomes definitivos.
             </p>
           </div>
           {membros.length < TOTAL_CONSELHO_MEMBROS && !loadError && (

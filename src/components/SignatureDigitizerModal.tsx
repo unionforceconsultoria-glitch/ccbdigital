@@ -450,7 +450,7 @@ const SignatureDigitizerModal: React.FC<SignatureDigitizerModalProps> = ({
             Digitalizar Assinatura
           </DialogTitle>
           <DialogDescription>
-            Recorte apenas a assinatura desejada para remover o fundo da foto e deixar somente o traço limpo no formulário 14.8.
+            Recorte apenas a assinatura desejada para remover o fundo da foto e deixar somente o traço limpo nos formulários.
           </DialogDescription>
         </DialogHeader>
 

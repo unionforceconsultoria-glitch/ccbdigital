@@ -1,7 +1,9 @@
 import { PDFDocument, PageSizes, StandardFonts, rgb } from "pdf-lib";
 import { saveAs } from "file-saver";
-import type { ConselhoAssinatura } from "@/lib/conselhoStorage";
-import { isFormulario148 } from "@/lib/formDeadline";
+import {
+  isEnvioElegivelConselho,
+  type ConselhoAssinatura,
+} from "@/lib/conselhoStorage";
 import { ensureCleanSignaturePngBytes } from "@/lib/signatureDigitizer";
 
 export interface EnvioDocumento {
@@ -196,7 +198,10 @@ export async function generateUnifiedA4Pdf(
         }
       }
 
-      if (isFormulario148(doc.tipo_formulario)) {
+      if (
+        isEnvioElegivelConselho(doc.mes_referencia) ||
+        (doc.assinaturasConselho && doc.assinaturasConselho.length > 0)
+      ) {
         await appendConselhoBackPage(mergedPdf, doc);
       }
     } catch (err) {
@@ -229,7 +234,7 @@ async function appendConselhoBackPage(
     color: rgb(0.11, 0.21, 0.36),
   });
 
-  page.drawText("CONSELHO FISCAL - ASSINATURAS DO FORMULARIO 14.8", {
+  page.drawText("CONSELHO FISCAL - ASSINATURAS DO FORMULARIO", {
     x: margin,
     y: pageH - 36,
     size: 13,
