@@ -35,7 +35,6 @@ const AdminCobranca: React.FC = () => {
   const [mesSelecionado, setMesSelecionado] = useState(mesAtualDefault);
   const [mensagem, setMensagem] = useState("");
   const [copied, setCopied] = useState(false);
-  const [agruparPorDist, setAgruparPorDist] = useState(true);
 
   const [anoStr, mesStr] = mesSelecionado.split("-");
   const mesLabel = meses.find((m) => m.value === mesStr)?.label || mesStr;
@@ -55,28 +54,10 @@ const AdminCobranca: React.FC = () => {
       return;
     }
 
-    let lista = "";
-    if (agruparPorDist) {
-      const grupos = new Map<string, string[]>();
-      igrejasPendentes.forEach((i) => {
-        if (!grupos.has(i.distribuicao)) grupos.set(i.distribuicao, []);
-        grupos.get(i.distribuicao)!.push(i.nome);
-      });
-      lista = [...grupos.entries()]
-        .sort((a, b) => a[0].localeCompare(b[0], "pt-BR"))
-        .map(
-          ([dist, nomes]) =>
-            `*${dist}*\n${nomes
-              .sort((a, b) => a.localeCompare(b, "pt-BR"))
-              .map((n) => `• ${n}`)
-              .join("\n")}`
-        )
-        .join("\n\n");
-    } else {
-      lista = igrejasPendentes
-        .map((i) => `• ${i.nome}`)
-        .join("\n");
-    }
+    const lista = [...igrejasPendentes]
+      .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"))
+      .map((i) => `• ${i.nome}`)
+      .join("\n");
 
     setMensagem(TEMPLATE_DEFAULT(mesLabel, anoStr, lista));
   };
@@ -135,16 +116,6 @@ const AdminCobranca: React.FC = () => {
             <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
           </div>
         </div>
-
-        <label className="flex items-center gap-2 text-sm mb-3 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={agruparPorDist}
-            onChange={(e) => setAgruparPorDist(e.target.checked)}
-            className="w-4 h-4 accent-primary"
-          />
-          Agrupar por distribuição
-        </label>
 
         <div className="bg-secondary rounded-xl p-3 mb-3 flex items-center justify-between">
           <div>

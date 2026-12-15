@@ -308,9 +308,6 @@ const AdminDashboard: React.FC = () => {
                   )}
                   <span className="text-sm font-medium truncate">{igreja.nome}</span>
                 </div>
-                <span className="text-xs text-muted-foreground shrink-0 ml-2">
-                  {igreja.distribuicao}
-                </span>
               </div>
             );
           })}

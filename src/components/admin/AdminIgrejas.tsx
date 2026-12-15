@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { motion } from "framer-motion";
 import { Church, Plus, Pencil, Trash2, X, Save, EyeOff, Eye } from "lucide-react";
-import { igrejas as igrejasFixas, distribuicoes } from "@/data/churches";
+import { igrejas as igrejasFixas } from "@/data/churches";
 import {
   useIgrejasCustom,
   useIgrejasOverrides,
@@ -13,9 +13,9 @@ import {
 } from "@/lib/storage";
 
 type EditState =
-  | { tipo: "fixa"; id: number; nome: string; distribuicao: string }
-  | { tipo: "custom"; id: string; nome: string; distribuicao: string }
-  | { tipo: "novo"; nome: string; distribuicao: string }
+  | { tipo: "fixa"; id: number; nome: string }
+  | { tipo: "custom"; id: string; nome: string }
+  | { tipo: "novo"; nome: string }
   | null;
 
 const AdminIgrejas: React.FC = () => {
@@ -36,30 +36,27 @@ const AdminIgrejas: React.FC = () => {
     return {
       id: i.id,
       nome: ov?.nome || i.nome,
-      distribuicao: ov?.distribuicao || i.distribuicao,
       hidden: !!ov?.hidden,
-      editado: !!(ov?.nome || ov?.distribuicao),
+      editado: !!ov?.nome,
     };
   });
 
   const handleSave = async () => {
     if (!edit) return;
-    if (!edit.nome.trim() || !edit.distribuicao.trim()) return;
+    if (!edit.nome.trim()) return;
 
     try {
       if (edit.tipo === "novo") {
-        await addCustom.mutateAsync({ nome: edit.nome.trim(), distribuicao: edit.distribuicao });
+        await addCustom.mutateAsync({ nome: edit.nome.trim(), distribuicao: "" });
       } else if (edit.tipo === "custom") {
         await updateCustom.mutateAsync({
           id: edit.id,
           nome: edit.nome.trim(),
-          distribuicao: edit.distribuicao,
         });
       } else if (edit.tipo === "fixa") {
         await upsertOverride.mutateAsync({
           id: edit.id,
           nome: edit.nome.trim(),
-          distribuicao: edit.distribuicao,
           hidden: false,
         });
       }
@@ -101,7 +98,7 @@ const AdminIgrejas: React.FC = () => {
           </h3>
           <motion.button
             whileTap={{ scale: 0.96 }}
-            onClick={() => setEdit({ tipo: "novo", nome: "", distribuicao: distribuicoes[0] })}
+            onClick={() => setEdit({ tipo: "novo", nome: "" })}
             className="flex items-center gap-1 bg-primary text-primary-foreground px-3 py-2 rounded-lg text-xs font-bold hover:brightness-110 transition-all"
           >
             <Plus className="w-4 h-4" />
@@ -126,17 +123,6 @@ const AdminIgrejas: React.FC = () => {
               onChange={(e) => setEdit({ ...edit, nome: e.target.value })}
               className="w-full px-3 py-2 rounded-lg bg-background border border-input text-sm"
             />
-            <select
-              value={edit.distribuicao}
-              onChange={(e) => setEdit({ ...edit, distribuicao: e.target.value })}
-              className="w-full px-3 py-2 rounded-lg bg-background border border-input text-sm"
-            >
-              {distribuicoes.map((d) => (
-                <option key={d} value={d}>
-                  {d}
-                </option>
-              ))}
-            </select>
             <button
               onClick={handleSave}
               className="w-full flex items-center justify-center gap-2 bg-primary text-primary-foreground py-2 rounded-lg text-sm font-bold hover:brightness-110"
@@ -161,7 +147,6 @@ const AdminIgrejas: React.FC = () => {
                 >
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-medium truncate">{c.nome}</p>
-                    <p className="text-xs text-muted-foreground truncate">{c.distribuicao}</p>
                   </div>
                   <div className="flex gap-1 shrink-0">
                     <button
@@ -170,7 +155,6 @@ const AdminIgrejas: React.FC = () => {
                           tipo: "custom",
                           id: c.id,
                           nome: c.nome,
-                          distribuicao: c.distribuicao,
                         })
                       }
                       className="p-1.5 rounded-lg hover:bg-background text-primary"
@@ -217,7 +201,6 @@ const AdminIgrejas: React.FC = () => {
                       </span>
                     )}
                   </p>
-                  <p className="text-xs text-muted-foreground truncate">{i.distribuicao}</p>
                 </div>
                 <div className="flex gap-1 shrink-0">
                   <button
@@ -226,7 +209,6 @@ const AdminIgrejas: React.FC = () => {
                         tipo: "fixa",
                         id: i.id,
                         nome: i.nome,
-                        distribuicao: i.distribuicao,
                       })
                     }
                     className="p-1.5 rounded-lg hover:bg-background text-primary"

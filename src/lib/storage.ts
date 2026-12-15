@@ -269,7 +269,6 @@ export const useIgrejas = () => {
       return {
         id: i.id,
         nome: ov?.nome || i.nome,
-        distribuicao: ov?.distribuicao || i.distribuicao,
       };
     });
 
@@ -277,7 +276,6 @@ export const useIgrejas = () => {
   const customs: IgrejaUnificada[] = (customQ.data || []).map((c, idx) => ({
     id: -(idx + 1) - 1000, // garante não colidir com fixas
     nome: c.nome,
-    distribuicao: c.distribuicao,
     isCustom: true,
     customId: c.id,
   }));
@@ -295,10 +293,10 @@ export const useIgrejas = () => {
 export const useAddIgrejaCustom = () => {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (input: { nome: string; distribuicao: string }) => {
+    mutationFn: async (input: { nome: string; distribuicao?: string }) => {
       const { data, error } = await supabase
         .from('igrejas_custom')
-        .insert({ nome: input.nome, distribuicao: input.distribuicao })
+        .insert({ nome: input.nome, distribuicao: input.distribuicao ?? "" })
         .select()
         .single();
       if (error) throw error;
@@ -313,10 +311,12 @@ export const useAddIgrejaCustom = () => {
 export const useUpdateIgrejaCustom = () => {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (input: { id: string; nome: string; distribuicao: string }) => {
+    mutationFn: async (input: { id: string; nome: string; distribuicao?: string }) => {
+      const patch: { nome: string; distribuicao?: string } = { nome: input.nome };
+      if (input.distribuicao !== undefined) patch.distribuicao = input.distribuicao;
       const { error } = await supabase
         .from('igrejas_custom')
-        .update({ nome: input.nome, distribuicao: input.distribuicao })
+        .update(patch)
         .eq('id', input.id);
       if (error) throw error;
     },
