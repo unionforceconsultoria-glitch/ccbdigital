@@ -96,7 +96,7 @@ function useAddEnvioWithAction(
     mutationFn: async (envio: NovoEnvioInput) => {
       let arquivo_url = envio.arquivo_url;
       if (envio.file) arquivo_url = await uploadFile(envio.file, folder);
-      const result = await callSecureApi<{ envio: Envio }>(action, {
+      const body = {
         igreja_id: envio.igreja_id,
         igreja_nome: envio.igreja_nome,
         tipo_formulario: envio.tipo_formulario,
@@ -105,8 +105,31 @@ function useAddEnvioWithAction(
         arquivo_url,
         mes_referencia: envio.mes_referencia || getMesReferencia(),
         protocolo: gerarProtocolo(),
-      });
-      return result.envio;
+      };
+      try {
+        const result = await callSecureApi<{ envio: Envio }>(action, body);
+        return result.envio;
+      } catch (err: any) {
+        const msg = String(err?.message || "");
+        if (action === "envios-create-admin" && msg.includes("Operação não reconhecida")) {
+          try {
+            const fallback = await callSecureApi<{ envio: Envio }>("envios-create", {
+              ...body,
+              adminBypassDeadline: true,
+            });
+            return fallback.envio;
+          } catch (fbErr: any) {
+            const fbMsg = String(fbErr?.message || "");
+            if (fbMsg.includes("Envio bloqueado")) {
+              throw new Error(
+                "Para enviar meses anteriores após o dia 10, publique a atualização da Edge Function 'secure-api' no Lovable.",
+              );
+            }
+            throw fbErr;
+          }
+        }
+        throw err;
+      }
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["envios"] });

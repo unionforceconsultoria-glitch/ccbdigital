@@ -376,7 +376,8 @@ Deno.serve(async (req) => {
     }
 
     if (action === "envios-create") {
-      return json({ envio: await createEnvio(body) });
+      const adminBypass = body.adminBypassDeadline === true && (await isAdmin(body.adminToken));
+      return json({ envio: await createEnvio(body, { bypassDeadline: adminBypass }) });
     }
 
     if (action === "envios-create-admin") {
