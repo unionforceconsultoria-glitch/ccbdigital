@@ -85,13 +85,18 @@ export const useEnvios = () => {
   });
 };
 
-export const useAddEnvio = () => {
+type NovoEnvioInput = Omit<Envio, "id" | "protocolo" | "data_envio"> & { file?: File };
+
+function useAddEnvioWithAction(
+  action: "envios-create" | "envios-create-admin",
+  folder: "envios" | "admin",
+) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (envio: Omit<Envio, "id" | "protocolo" | "data_envio"> & { file?: File }) => {
+    mutationFn: async (envio: NovoEnvioInput) => {
       let arquivo_url = envio.arquivo_url;
-      if (envio.file) arquivo_url = await uploadFile(envio.file, 'envios');
-      const result = await callSecureApi<{ envio: Envio }>("envios-create", {
+      if (envio.file) arquivo_url = await uploadFile(envio.file, folder);
+      const result = await callSecureApi<{ envio: Envio }>(action, {
         igreja_id: envio.igreja_id,
         igreja_nome: envio.igreja_nome,
         tipo_formulario: envio.tipo_formulario,
@@ -108,7 +113,11 @@ export const useAddEnvio = () => {
       queryClient.invalidateQueries({ queryKey: ["conselho_envios"] });
     },
   });
-};
+}
+
+export const useAddEnvio = () => useAddEnvioWithAction("envios-create", "envios");
+
+export const useAddEnvioAdmin = () => useAddEnvioWithAction("envios-create-admin", "admin");
 
 export const useRemoveEnvio = () => {
   const queryClient = useQueryClient();

@@ -240,9 +240,14 @@ function assertFormNotLate(tipoFormulario: string, mesReferencia: string, now = 
   }
 }
 
-async function createEnvio(input: Record<string, unknown>) {
+async function createEnvio(
+  input: Record<string, unknown>,
+  options?: { bypassDeadline?: boolean },
+) {
   const row = validEnvio(input);
-  assertFormNotLate(row.tipo_formulario, row.mes_referencia);
+  if (!options?.bypassDeadline) {
+    assertFormNotLate(row.tipo_formulario, row.mes_referencia);
+  }
   const { data, error } = await db.from("envios").insert(row).select().single();
   if (error) throw new HttpError("Não foi possível registrar o envio.", 500);
   return data;
@@ -372,6 +377,11 @@ Deno.serve(async (req) => {
 
     if (action === "envios-create") {
       return json({ envio: await createEnvio(body) });
+    }
+
+    if (action === "envios-create-admin") {
+      await requireAdmin(body.adminToken);
+      return json({ envio: await createEnvio(body, { bypassDeadline: true }) });
     }
 
     if (action === "envios-delete") {
