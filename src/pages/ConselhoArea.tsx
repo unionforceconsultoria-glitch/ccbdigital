@@ -24,7 +24,7 @@ import {
   useAtualizarMinhaAssinatura,
   groupAssinaturasByEnvio,
   TOTAL_CONSELHO_MEMBROS,
-  isMesReferenciaValido,
+  isEnvioElegivelConselho,
 } from "@/lib/conselhoStorage";
 import { getMesAnterior } from "@/lib/storage";
 import { tiposFormulario } from "@/data/churches";
@@ -71,8 +71,10 @@ const ConselhoArea: React.FC = () => {
   const assinarEnvio = useAssinarEnvioConselho();
   const atualizarAssinatura = useAtualizarMinhaAssinatura();
 
+  const mesElegivel = mostrarTodosMeses || isEnvioElegivelConselho(mesSelecionado);
+
   const envios = useMemo(
-    () => (data?.envios || []).filter((e) => isMesReferenciaValido(e.mes_referencia)),
+    () => (data?.envios || []).filter((e) => isEnvioElegivelConselho(e.mes_referencia)),
     [data?.envios],
   );
   const assinaturasMap = useMemo(
@@ -398,7 +400,7 @@ const ConselhoArea: React.FC = () => {
         <div data-testid="lista-formularios-conselho" className="space-y-3">
           <h3 className="font-bold text-sm text-foreground px-1">
             {mostrarTodosMeses
-              ? "Todos os Formulários — Todos os meses"
+              ? "Todos os Formulários — A partir de 11/2026"
               : `Formulários — ${mesLabel} / ${anoStr}`}
           </h3>
 
@@ -414,10 +416,16 @@ const ConselhoArea: React.FC = () => {
             </div>
           )}
 
-          {!isLoading && !error && filteredEnvios.length === 0 && (
+          {!isLoading && !mesElegivel && (
+            <div className="bg-background rounded-2xl card-shadow p-8 text-center text-sm text-muted-foreground">
+              Formulários anteriores a <strong>Novembro/2026 (11/2026)</strong> já foram assinados anteriormente pelo Conselho Fiscal. O sistema exibe formulários a partir de <strong>11/2026</strong>.
+            </div>
+          )}
+
+          {!isLoading && !error && mesElegivel && filteredEnvios.length === 0 && (
             <div className="bg-background rounded-2xl card-shadow p-8 text-center text-sm text-muted-foreground">
               Nenhum formulário encontrado neste filtro
-              {mostrarTodosMeses ? " em todos os meses." : ` para ${mesLabel}/${anoStr}.`}
+              {mostrarTodosMeses ? " a partir de 11/2026." : ` para ${mesLabel}/${anoStr}.`}
             </div>
           )}
 

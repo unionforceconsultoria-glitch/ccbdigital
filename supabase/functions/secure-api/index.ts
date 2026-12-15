@@ -786,16 +786,23 @@ Deno.serve(async (req) => {
 
     if (action === "conselho-envios-list") {
       await requireConselho(body.conselhoToken);
+      const CONSELHO_INICIO_MES = "2026-11";
       const mes = optionalText(body.mes_referencia, 7);
       if (mes && !/^[0-9]{4}-(0[1-9]|1[0-2])$/.test(mes)) {
         throw new HttpError("Mês de referência inválido.");
+      }
+      if (mes && mes < CONSELHO_INICIO_MES) {
+        return json({ envios: [], assinaturas: [] });
       }
 
       // Busca todas as páginas para não perder formulários quando o histórico crescer.
       const pageSize = 500;
       const enviosData: Record<string, unknown>[] = [];
       for (let from = 0; ; from += pageSize) {
-        let enviosQuery = db.from("envios").select("*");
+        let enviosQuery = db
+          .from("envios")
+          .select("*")
+          .gte("mes_referencia", CONSELHO_INICIO_MES);
         if (mes) enviosQuery = enviosQuery.eq("mes_referencia", mes);
         const { data, error } = await enviosQuery
           .order("data_envio", { ascending: false })
@@ -835,6 +842,9 @@ Deno.serve(async (req) => {
         .eq("id", envioId)
         .maybeSingle();
       if (envError || !envio) throw new HttpError("Formulário não encontrado.", 404);
+      if (String(envio.mes_referencia || "") < "2026-11") {
+        throw new HttpError("Formulários anteriores a 11/2026 já foram assinados anteriormente pelo Conselho Fiscal.");
+      }
 
       const observacao = optionalText(body.observacao, 500);
       const { data, error } = await db

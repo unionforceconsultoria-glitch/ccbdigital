@@ -4,6 +4,7 @@ import {
   useConselhoAssinaturasAdmin,
   groupAssinaturasByEnvio,
   TOTAL_CONSELHO_MEMBROS,
+  isEnvioElegivelConselho,
 } from "@/lib/conselhoStorage";
 import { Church, ChevronDown, FileDown, FileSignature, ArrowRight, CheckCircle2, Clock } from "lucide-react";
 import jsPDF from "jspdf";
@@ -40,10 +41,14 @@ const AdminDashboard: React.FC = () => {
   const mesLabel = meses.find((m) => m.value === mesStr)?.label || mesStr;
 
   const assinaturasMap = useMemo(() => groupAssinaturasByEnvio(assinaturas), [assinaturas]);
+  const mesElegivelConselho = isEnvioElegivelConselho(mesSelecionado);
 
   const enviosConselhoMes = useMemo(
-    () => envios.filter((e) => e.mes_referencia === mesSelecionado),
-    [envios, mesSelecionado],
+    () =>
+      mesElegivelConselho
+        ? envios.filter((e) => e.mes_referencia === mesSelecionado)
+        : [],
+    [envios, mesSelecionado, mesElegivelConselho],
   );
 
   const fluxoConselho = useMemo(() => {
@@ -274,7 +279,9 @@ const AdminDashboard: React.FC = () => {
           </div>
         ) : (
           <p className="text-xs text-muted-foreground text-center py-2">
-            {`Nenhum formulário enviado em ${mesLabel}/${anoStr}.`}
+            {mesElegivelConselho
+              ? `Nenhum formulário enviado em ${mesLabel}/${anoStr}.`
+              : "Formulários anteriores a 11/2026 já foram assinados anteriormente pelo Conselho Fiscal."}
           </p>
         )}
       </div>

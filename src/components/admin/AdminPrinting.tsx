@@ -6,7 +6,7 @@ import {
   useConselhoAssinaturasAdmin,
   groupAssinaturasByEnvio,
   TOTAL_CONSELHO_MEMBROS,
-  isMesReferenciaValido,
+  isEnvioElegivelConselho,
 } from "@/lib/conselhoStorage";
 import {
   Download,
@@ -71,7 +71,7 @@ const AdminPrinting: React.FC = () => {
     if (igrejaFiltro && e.igreja_id !== Number(igrejaFiltro)) return false;
     if (tipoFiltro && e.tipo_formulario !== tipoFiltro) return false;
     if (statusAssFiltro !== "todos") {
-      if (!isMesReferenciaValido(e.mes_referencia)) return false;
+      if (!isEnvioElegivelConselho(e.mes_referencia)) return false;
       const count = (assinaturasMap.get(e.id) || []).length;
       if (statusAssFiltro === "prontos" && count < TOTAL_CONSELHO_MEMBROS) return false;
       if (statusAssFiltro === "pendentes" && count >= TOTAL_CONSELHO_MEMBROS) return false;
@@ -229,8 +229,8 @@ const AdminPrinting: React.FC = () => {
             </h4>
             <p className="text-xs text-muted-foreground">
               Fotos e PDFs são convertidos automaticamente para páginas A4
-              nítidas, com fundo limpo e sem cortes nas bordas. Todos os formulários,
-              de qualquer mês, recebem automaticamente o verso com as 3 assinaturas do Conselho Fiscal.
+              nítidas, com fundo limpo e sem cortes nas bordas. Todos os formulários
+              a partir de 11/2026 recebem automaticamente o verso com as 3 assinaturas do Conselho Fiscal.
             </p>
           </div>
         </div>
@@ -391,7 +391,7 @@ const AdminPrinting: React.FC = () => {
               const isImage = /\.(jpg|jpeg|png|webp|bmp|gif)$/i.test(
                 envio.arquivo_nome
               );
-              const elegivelConselho = isMesReferenciaValido(envio.mes_referencia);
+              const elegivelConselho = isEnvioElegivelConselho(envio.mes_referencia);
               const assCount = elegivelConselho ? (assinaturasMap.get(envio.id) || []).length : 0;
               const isPronto = elegivelConselho && assCount >= TOTAL_CONSELHO_MEMBROS;
 
@@ -428,7 +428,7 @@ const AdminPrinting: React.FC = () => {
                       >
                         {isImage ? "Foto / Digitalizado" : "PDF"}
                       </span>
-                      {elegivelConselho && (
+                      {elegivelConselho ? (
                         <span
                           className={`text-[10px] px-2 py-0.5 rounded-full font-bold shrink-0 ${
                             isPronto
@@ -439,6 +439,10 @@ const AdminPrinting: React.FC = () => {
                           {isPronto
                             ? `Pronto ${assCount}/${TOTAL_CONSELHO_MEMBROS}`
                             : `Conselho ${assCount}/${TOTAL_CONSELHO_MEMBROS}`}
+                        </span>
+                      ) : (
+                        <span className="text-[10px] px-2 py-0.5 rounded-full font-bold shrink-0 bg-green-100 text-green-800 dark:bg-green-950/60 dark:text-green-300">
+                          Já assinado (ant. 11/2026)
                         </span>
                       )}
                     </div>
