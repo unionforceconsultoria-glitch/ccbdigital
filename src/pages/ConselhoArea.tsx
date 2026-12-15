@@ -24,8 +24,7 @@ import {
   useAtualizarMinhaAssinatura,
   groupAssinaturasByEnvio,
   TOTAL_CONSELHO_MEMBROS,
-  CONSELHO_INICIO_MES_REFERENCIA,
-  isEnvioElegivelConselho,
+  isMesReferenciaValido,
 } from "@/lib/conselhoStorage";
 import { getMesAnterior } from "@/lib/storage";
 import { tiposFormulario } from "@/data/churches";
@@ -54,10 +53,7 @@ const ConselhoArea: React.FC = () => {
   const { conselhoMembro, setConselhoMembro, logout } = useAuth();
   const navigate = useNavigate();
 
-  const defaultMes = (() => {
-    const prev = getMesAnterior();
-    return prev < CONSELHO_INICIO_MES_REFERENCIA ? CONSELHO_INICIO_MES_REFERENCIA : prev;
-  })();
+  const defaultMes = getMesAnterior();
 
   const [mesSelecionado, setMesSelecionado] = useState(defaultMes);
   const [mostrarTodosMeses, setMostrarTodosMeses] = useState(false);
@@ -76,7 +72,7 @@ const ConselhoArea: React.FC = () => {
   const atualizarAssinatura = useAtualizarMinhaAssinatura();
 
   const envios = useMemo(
-    () => (data?.envios || []).filter((e) => isEnvioElegivelConselho(e.mes_referencia)),
+    () => (data?.envios || []).filter((e) => isMesReferenciaValido(e.mes_referencia)),
     [data?.envios],
   );
   const assinaturasMap = useMemo(
@@ -86,7 +82,6 @@ const ConselhoArea: React.FC = () => {
 
   const [anoStr, mesStr] = mesSelecionado.split("-");
   const mesLabel = meses.find((m) => m.value === mesStr)?.label || mesStr;
-  const mesElegivel = mostrarTodosMeses || isEnvioElegivelConselho(mesSelecionado);
 
   const tiposDisponiveis = useMemo(() => {
     const set = new Set<string>(tiposFormulario);
@@ -292,7 +287,7 @@ const ConselhoArea: React.FC = () => {
             <div className="flex-1 min-w-[220px]">
               <div className="flex items-center justify-between mb-1.5 gap-2">
                 <label className="text-xs font-semibold text-muted-foreground">
-                  Mês de Referência (desde 11/2026)
+                  Mês de Referência
                 </label>
                 <button
                   type="button"
@@ -303,12 +298,13 @@ const ConselhoArea: React.FC = () => {
                       : "bg-secondary text-primary hover:bg-muted"
                   }`}
                 >
-                  {mostrarTodosMeses ? "Mostrando todos (11/2026+)" : "Ver todos desde 11/2026"}
+                  {mostrarTodosMeses ? "Mostrando todos os meses" : "Ver todos os meses"}
                 </button>
               </div>
               <div className="flex gap-2">
                 <div className="relative flex-1">
                   <select
+                    aria-label="Mês"
                     value={mesStr}
                     disabled={mostrarTodosMeses}
                     onChange={(e) => setMesSelecionado(`${anoStr}-${e.target.value}`)}
@@ -324,6 +320,7 @@ const ConselhoArea: React.FC = () => {
                 </div>
                 <div className="relative w-24">
                   <select
+                    aria-label="Ano"
                     value={anoStr}
                     disabled={mostrarTodosMeses}
                     onChange={(e) => setMesSelecionado(`${e.target.value}-${mesStr}`)}
@@ -366,6 +363,7 @@ const ConselhoArea: React.FC = () => {
 
           <div className="relative">
             <select
+              aria-label="Filtrar por tipo de formulário"
               value={filtroTipo}
               onChange={(e) => setFiltroTipo(e.target.value)}
               className="w-full touch-target px-3 rounded-xl bg-secondary border-0 text-xs sm:text-sm appearance-none cursor-pointer"
@@ -397,10 +395,10 @@ const ConselhoArea: React.FC = () => {
         </div>
 
         {/* Lista de Formulários */}
-        <div className="space-y-3">
+        <div data-testid="lista-formularios-conselho" className="space-y-3">
           <h3 className="font-bold text-sm text-foreground px-1">
             {mostrarTodosMeses
-              ? "Todos os Formulários — Desde Novembro / 2026"
+              ? "Todos os Formulários — Todos os meses"
               : `Formulários — ${mesLabel} / ${anoStr}`}
           </h3>
 
@@ -416,16 +414,10 @@ const ConselhoArea: React.FC = () => {
             </div>
           )}
 
-          {!isLoading && !mesElegivel && (
-            <div className="bg-background rounded-2xl card-shadow p-8 text-center text-sm text-muted-foreground">
-              As assinaturas do Conselho Fiscal estão liberadas para todos os formulários a partir de <strong>Novembro/2026</strong>.
-            </div>
-          )}
-
-          {!isLoading && mesElegivel && filteredEnvios.length === 0 && (
+          {!isLoading && !error && filteredEnvios.length === 0 && (
             <div className="bg-background rounded-2xl card-shadow p-8 text-center text-sm text-muted-foreground">
               Nenhum formulário encontrado neste filtro
-              {mostrarTodosMeses ? " desde 11/2026." : ` para ${mesLabel}/${anoStr}.`}
+              {mostrarTodosMeses ? " em todos os meses." : ` para ${mesLabel}/${anoStr}.`}
             </div>
           )}
 

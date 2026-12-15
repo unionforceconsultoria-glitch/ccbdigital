@@ -105,8 +105,9 @@ const Login: React.FC = () => {
         {/* Form */}
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-sm font-semibold text-foreground mb-2">Usuário</label>
+            <label htmlFor="username" className="block text-sm font-semibold text-foreground mb-2">Usuário</label>
             <input
+              id="username"
               type="text"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
@@ -117,9 +118,10 @@ const Login: React.FC = () => {
           </div>
 
           <div>
-            <label className="block text-sm font-semibold text-foreground mb-2">Senha</label>
+            <label htmlFor="password" className="block text-sm font-semibold text-foreground mb-2">Senha</label>
             <div className="relative">
               <input
+                id="password"
                 type={showPassword ? "text" : "password"}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}

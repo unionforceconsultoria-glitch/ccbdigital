@@ -786,38 +786,41 @@ Deno.serve(async (req) => {
 
     if (action === "conselho-envios-list") {
       await requireConselho(body.conselhoToken);
-      const CONSELHO_INICIO_MES = "2026-11";
       const mes = optionalText(body.mes_referencia, 7);
-      if (mes) {
-        if (!/^[0-9]{4}-(0[1-9]|1[0-2])$/.test(mes)) throw new HttpError("Mês de referência inválido.");
-        if (mes < CONSELHO_INICIO_MES) {
-          return json({ envios: [], assinaturas: [] });
-        }
+      if (mes && !/^[0-9]{4}-(0[1-9]|1[0-2])$/.test(mes)) {
+        throw new HttpError("Mês de referência inválido.");
       }
-      let enviosQuery = db
-        .from("envios")
-        .select("*")
-        .gte("mes_referencia", CONSELHO_INICIO_MES)
-        .order("data_envio", { ascending: false });
-      if (mes) {
-        enviosQuery = enviosQuery.eq("mes_referencia", mes);
-      }
-      const { data: enviosData, error: envError } = await enviosQuery;
-      if (envError) throw new HttpError("Não foi possível carregar os formulários para assinatura.", 500);
 
-      const envioIds = (enviosData || []).map((e) => e.id);
-      let assinaturas: unknown[] = [];
-      if (envioIds.length > 0) {
-        const { data: assData, error: assError } = await db
+      // Busca todas as páginas para não perder formulários quando o histórico crescer.
+      const pageSize = 500;
+      const enviosData: Record<string, unknown>[] = [];
+      for (let from = 0; ; from += pageSize) {
+        let enviosQuery = db.from("envios").select("*");
+        if (mes) enviosQuery = enviosQuery.eq("mes_referencia", mes);
+        const { data, error } = await enviosQuery
+          .order("data_envio", { ascending: false })
+          .order("id", { ascending: false })
+          .range(from, from + pageSize - 1);
+        if (error) throw new HttpError("Não foi possível carregar os formulários para assinatura.", 500);
+        enviosData.push(...(data || []));
+        if (!data || data.length < pageSize) break;
+      }
+
+      // Lotes menores evitam exceder o tamanho da requisição ao consultar muitos envios.
+      const envioIds = enviosData.map((envio) => String(envio.id));
+      const assinaturas: unknown[] = [];
+      const signatureBatchSize = 100;
+      for (let from = 0; from < envioIds.length; from += signatureBatchSize) {
+        const { data, error } = await db
           .from("conselho_assinaturas")
           .select("*")
-          .in("envio_id", envioIds)
+          .in("envio_id", envioIds.slice(from, from + signatureBatchSize))
           .order("membro_ordem", { ascending: true })
           .order("assinado_em", { ascending: true });
-        if (assError) throw new HttpError("Não foi possível carregar as assinaturas.", 500);
-        assinaturas = assData || [];
+        if (error) throw new HttpError("Não foi possível carregar as assinaturas.", 500);
+        assinaturas.push(...(data || []));
       }
-      return json({ envios: enviosData || [], assinaturas });
+      return json({ envios: enviosData, assinaturas });
     }
 
     if (action === "conselho-assinar") {
@@ -832,9 +835,6 @@ Deno.serve(async (req) => {
         .eq("id", envioId)
         .maybeSingle();
       if (envError || !envio) throw new HttpError("Formulário não encontrado.", 404);
-      if (String(envio.mes_referencia || "") < "2026-11") {
-        throw new HttpError("A assinatura do Conselho Fiscal está liberada para formulários a partir de 11/2026.");
-      }
 
       const observacao = optionalText(body.observacao, 500);
       const { data, error } = await db

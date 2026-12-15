@@ -4,7 +4,6 @@ import {
   useConselhoAssinaturasAdmin,
   groupAssinaturasByEnvio,
   TOTAL_CONSELHO_MEMBROS,
-  isEnvioElegivelConselho,
 } from "@/lib/conselhoStorage";
 import { Church, ChevronDown, FileDown, FileSignature, ArrowRight, CheckCircle2, Clock } from "lucide-react";
 import jsPDF from "jspdf";
@@ -42,14 +41,9 @@ const AdminDashboard: React.FC = () => {
 
   const assinaturasMap = useMemo(() => groupAssinaturasByEnvio(assinaturas), [assinaturas]);
 
-  const mesElegivelConselho = isEnvioElegivelConselho(mesSelecionado);
-
   const enviosConselhoMes = useMemo(
-    () =>
-      mesElegivelConselho
-        ? envios.filter((e) => e.mes_referencia === mesSelecionado)
-        : [],
-    [envios, mesSelecionado, mesElegivelConselho],
+    () => envios.filter((e) => e.mes_referencia === mesSelecionado),
+    [envios, mesSelecionado],
   );
 
   const fluxoConselho = useMemo(() => {
@@ -209,7 +203,7 @@ const AdminDashboard: React.FC = () => {
         </div>
       </div>
 
-      {/* Fluxo do Conselho Fiscal (Todos os Formulários desde 11/2026) */}
+      {/* Fluxo do Conselho Fiscal (todos os formulários e meses) */}
       <div className="bg-background rounded-2xl card-shadow p-4 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <h3 className="font-bold text-primary flex items-center gap-2 text-sm sm:text-base">
@@ -280,9 +274,7 @@ const AdminDashboard: React.FC = () => {
           </div>
         ) : (
           <p className="text-xs text-muted-foreground text-center py-2">
-            {mesElegivelConselho
-              ? `Nenhum formulário enviado em ${mesLabel}/${anoStr}.`
-              : "Assinaturas do Conselho Fiscal liberadas para todos os formulários a partir de Novembro/2026."}
+            {`Nenhum formulário enviado em ${mesLabel}/${anoStr}.`}
           </p>
         )}
       </div>

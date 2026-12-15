@@ -1,7 +1,7 @@
 import { PDFDocument, PageSizes, StandardFonts, rgb } from "pdf-lib";
 import { saveAs } from "file-saver";
 import {
-  isEnvioElegivelConselho,
+  isMesReferenciaValido,
   type ConselhoAssinatura,
 } from "@/lib/conselhoStorage";
 import { ensureCleanSignaturePngBytes } from "@/lib/signatureDigitizer";
@@ -199,7 +199,7 @@ export async function generateUnifiedA4Pdf(
       }
 
       if (
-        isEnvioElegivelConselho(doc.mes_referencia) ||
+        isMesReferenciaValido(doc.mes_referencia) ||
         (doc.assinaturasConselho && doc.assinaturasConselho.length > 0)
       ) {
         await appendConselhoBackPage(mergedPdf, doc);

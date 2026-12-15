@@ -565,7 +565,9 @@ export function renderDigitizedSignatureCanvas(
   const imageData = wCtx.getImageData(0, 0, sw, sh);
   const processed = extractSignaturePixels(imageData.data, sw, sh, options);
 
-  const outData = new ImageData(processed.data, sw, sh);
+  const outputPixels = new Uint8ClampedArray(processed.data.length);
+  outputPixels.set(processed.data);
+  const outData = new ImageData(outputPixels, sw, sh);
   wCtx.putImageData(outData, 0, 0);
 
   if (!processed.bounds) {

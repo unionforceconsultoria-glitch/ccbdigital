@@ -105,6 +105,7 @@ export const useAddEnvio = () => {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["envios"] });
+      queryClient.invalidateQueries({ queryKey: ["conselho_envios"] });
     },
   });
 };
